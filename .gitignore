@@ -1,0 +1,34 @@
+# Build output and caches
+bin/
+obj/
+.godot/
+__pycache__/
+
+# Blender: intermediate files of the model pipelines, made again by their scripts. What the game uses is committed in
+# godot/DesertPrototype/assets.
+modelli/monaco/monaco_geo.blend
+modelli/monaco/export/monaco_export.blend
+modelli/abate/abate_animato.blend
+modelli/abate/stoffa_tris.npz
+modelli/abate/export/
+modelli/occhio/occhio.blend
+modelli/occhio/export/
+modelli/chiesa/export/*.fbx
+modelli/hotel/arredi/*.fbx
+modelli/hotel/arredi2/*.fbx
+modelli/hotel/arredi3/*.fbx
+modelli/hotel/arredi4/*.fbx
+modelli/hotel/arredi5/*.fbx
+modelli/hotel/mani/*.fbx
+modelli/hotel/mani2/*.fbx
+modelli/hotel/braccia/*.fbx
+modelli/hotel/braccia/*.json
+modelli/hotel/braccia/render/
+modelli/hotel/braccia/*.npz
+modelli/armi/tex/
+modelli/armi/export/
+modelli/armi/render/
+modelli/medusa/medusa.blend
+modelli/medusa/holes.json
+modelli/medusa/export/
+modelli/medusa/render/

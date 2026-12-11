@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="Catalog.cs" />
+    <Compile Include="Workshop.cs" />
+    <Compile Include="../../godot/Rules/Cathedral/Bottega.cs" />
+    <Compile Include="../../godot/Libraries/Economy/Bundle.cs" />
+    <Compile Include="../../godot/Libraries/Economy/Ledger.cs" />
+    <Compile Include="../../godot/Libraries/Economy/WorkTree.cs" />
+    <Compile Include="../../godot/Libraries/Economy/Market.cs" />
+    <Compile Include="../../godot/Libraries/Economy/LootTable.cs" />
+    <Compile Include="../../godot/Libraries/Economy/Expedition.cs" />
+    <Compile Include="../../godot/Rules/Cathedral/Catalogo.cs" />
+    <Compile Include="../../godot/Rules/Editions/Edition.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,33 @@
+# Lines the pirate edition keeps as they are (tools/pirate_text.py): internal names that never reach the screen.
+# `where|text`, where is the file as the tool names it, or `*` for any file. \n in the text is a line break.
+
+# enemy kinds: ids of the code, translated only where they are shown (DesertEnemyDirector)
+*|Monaco
+*|Abate
+*|Veglia
+*|Flagellante
+*|Cardinale
+*|Appestato
+*|Statua
+
+# Godot node names
+godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|SagratoSlab
+godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|SagratoFloorSolid
+godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|Pulpit
+godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|Altare
+godot/DesertPrototype/Scripts/DesertYardProps.Posts.cs|SagratoWell
+
+# a damage source, replaced with "Nemico" before it is shown
+godot/DesertPrototype/Scripts/DesertHazards.cs|Magia
+
+# the name an imported save gives its character: part of the save migration
+Rules/Characters/CathedralJson.cs|Il Custode
+
+# diagnostics of the floor generator, read by the labs
+Rules/Plan/PlanAnnex.cs|piu' di un sacrario nel piano
+Rules/Plan/PlanAnnex.cs|"sacrario con un cancello "
+Rules/Plan/PlanAnnex.cs|due cripte si toccano
+Rules/Plan/PlanAnnex.cs|"sigilli senza leve "
+Rules/Plan/PlanGrid.cs|candele senza zona sigillabile ({0}/{1})
+# the folder of the church's models, not a line on screen
+godot/DesertPrototype/Scripts/DesertRoomKits.cs|Chiesa

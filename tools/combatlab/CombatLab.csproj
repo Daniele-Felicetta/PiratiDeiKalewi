@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><LangVersion>9.0</LangVersion><EnableDefaultCompileItems>false</EnableDefaultCompileItems><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../godot/Rules/Combat/Gunmen.cs" />
+    <Compile Include="../../godot/Rules/Combat/Marksmanship.cs" />
+    <Compile Include="../../godot/Rules/Combat/Sniping.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="JsonChecks.cs" />
+    <Compile Include="FormatChecks.cs" />
+    <Compile Include="StoreChecks.cs" />
+    <Compile Include="CharacterChecks.cs" />
+    <Compile Include="RunChecks.cs" />
+    <Compile Include="FakeFiles.cs" />
+    <Compile Include="../../godot/Libraries/Saves/Json.cs" />
+    <Compile Include="../../godot/Libraries/Saves/SaveFormat.cs" />
+    <Compile Include="../../godot/Libraries/Saves/SaveStore.cs" />
+    <Compile Include="../../godot/Rules/Characters/CharacterLooks.cs" />
+    <Compile Include="../../godot/Rules/Characters/Leveling.cs" />
+    <Compile Include="../../godot/Rules/Characters/CharacterRecord.cs" />
+    <Compile Include="../../godot/Rules/Characters/CathedralJson.cs" />
+    <Compile Include="../../godot/Rules/Characters/RunRecord.cs" />
+    <Compile Include="../../godot/Rules/Editions/Edition.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateIslands.cs" />
+  </ItemGroup>
+</Project>

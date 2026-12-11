@@ -1,0 +1,2 @@
+# Godot writes its import files with LF line endings: check them out that way, or every first import shows them all as changed.
+*.import text eol=lf

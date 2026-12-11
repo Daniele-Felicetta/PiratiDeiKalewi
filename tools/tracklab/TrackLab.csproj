@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The files of godot/Libraries/Racing are the package; the ones of godot/Rules/Track are the game's own content of the track mode (its bikes, circuits, licences, cups and career) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="BikeChecks.cs" />
+    <Compile Include="CircuitChecks.cs" />
+    <Compile Include="RaceChecks.cs" />
+    <Compile Include="Picture.cs" />
+    <Compile Include="../../godot/Libraries/Racing/RacingMath.cs" />
+    <Compile Include="../../godot/Libraries/Racing/BikeSpec.cs" />
+    <Compile Include="../../godot/Libraries/Racing/BikeModel.cs" />
+    <Compile Include="../../godot/Libraries/Racing/Circuit.cs" />
+    <Compile Include="../../godot/Libraries/Racing/CircuitGen.cs" />
+    <Compile Include="../../godot/Libraries/Racing/RacingLine.cs" />
+    <Compile Include="../../godot/Libraries/Racing/BikeDriver.cs" />
+    <Compile Include="../../godot/Libraries/Racing/RaceRules.cs" />
+    <Compile Include="../../godot/Libraries/Racing/PoseTape.cs" />
+    <Compile Include="../../godot/Rules/Track/Catalogue.cs" />
+    <Compile Include="../../godot/Rules/Track/Licences.cs" />
+    <Compile Include="../../godot/Rules/Track/BikeSheet.cs" />
+    <Compile Include="../../godot/Rules/Track/Championship.cs" />
+    <Compile Include="../../godot/Rules/Track/EngineSynth.cs" />
+    <Compile Include="../../godot/Libraries/Racing/RaceReplay.cs" />
+    <Compile Include="../../godot/Libraries/Racing/KeyShaper.cs" />
+    <Compile Include="../../godot/Rules/Track/Career.cs" />
+    <Compile Include="../../godot/Rules/Track/Tuning.cs" />
+    <Compile Include="../../godot/Rules/Track/Bikes.cs" />
+    <Compile Include="../../godot/Libraries/Racing/BikeFigures.cs" />
+    <Compile Include="../../godot/Rules/Track/BrakeCueWords.cs" />
+    <Compile Include="../../godot/Rules/Track/Circuits.cs" />
+    <Compile Include="../../godot/Rules/Track/RaceRoster.cs" />
+    <Compile Include="../../godot/Rules/Editions/Edition.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
+    <Compile Include="../../godot/Libraries/Racing/DrivingLine.cs" />
+    <Compile Include="../../godot/Libraries/Racing/BrakeCue.cs" />
+    <Compile Include="RaceSimChecks.cs" />
+    <Compile Include="CoopChecks.cs" />
+    <Compile Include="RiderChecks.cs" />
+    <Compile Include="TimingChecks.cs" />
+    <Compile Include="RosterChecks.cs" />
+    <Compile Include="SoundChecks.cs" />
+    <Compile Include="ReplayChecks.cs" />
+    <Compile Include="LicenceChecks.cs" />
+    <Compile Include="GarageChecks.cs" />
+    <Compile Include="CupChecks.cs" />
+    <Compile Include="KeyboardChecks.cs" />
+    <Compile Include="ContactChecks.cs" />
+    <Compile Include="ForgiveChecks.cs" />
+    <Compile Include="CareerChecks.cs" />
+    <Compile Include="TuningChecks.cs" />
+    <Compile Include="GuideChecks.cs" />
+    <Compile Include="WetChecks.cs" />
+    <Compile Include="CatalogueScan.cs" />
+  </ItemGroup>
+</Project>

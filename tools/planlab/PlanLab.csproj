@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="MapLab.cs" />
+    <Compile Include="Fingerprint.cs" />
+    <Compile Include="../../godot/Rules/Map/MapMath.cs" />
+    <Compile Include="../../godot/Rules/Map/MapPen.cs" />
+    <Compile Include="../../godot/Rules/Map/MapTextures.cs" />
+    <Compile Include="../../godot/Rules/Map/MapScene.cs" />
+    <Compile Include="../../godot/Rules/Map/MapPainter.cs" />
+    <Compile Include="../../godot/Rules/Map/MapPainter.Props.cs" />
+    <Compile Include="../../godot/Rules/Map/MapPainter.Glyphs.cs" />
+    <Compile Include="../../godot/Rules/Map/MapPainter.Shade.cs" />
+    <Compile Include="../../godot/Libraries/Layout/RoomPlan.cs" />
+    <Compile Include="../../godot/Libraries/Layout/DistrictPlan.cs" />
+    <Compile Include="../../godot/Rules/Plan/PlanTypes.cs" />
+    <Compile Include="../../godot/Rules/Plan/PlanGen.cs" />
+    <Compile Include="../../godot/Rules/Plan/PlanThemes.cs" />
+    <Compile Include="../../godot/Rules/Plan/PlanGrid.cs" />
+    <Compile Include="../../godot/Rules/Plan/PlanAnnex.cs" />
+    <Compile Include="../../godot/Rules/Plan/RoundRegions.cs" />
+    <Compile Include="../../godot/Rules/Plan/RoomAccessState.cs" />
+    <Compile Include="../../godot/Rules/Editions/Edition.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
+  </ItemGroup>
+</Project>

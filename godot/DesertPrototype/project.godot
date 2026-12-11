@@ -1,0 +1,31 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="DesertPrototype"
+config/name.pirati="Pirati dei Kalewi"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+
+[dotnet]
+
+project/assembly_name="DesertPrototype"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+; Lambert as in the source game: Burley brightened rough surfaces seen at a grazing angle
+shading/overrides/force_lambert_over_burley=true
+; the cameras are mirrored (see GodotKit/Handedness.cs): this culling assumes they are not, and drops the casters
+lights_and_shadows/tighter_shadow_caster_culling=false

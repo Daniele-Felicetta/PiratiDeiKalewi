@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b48qetcdkc61p"
+path="res://.godot/imported/filmic_grade.glsl-250b44a0173658a9381c80523bd98f11.res"
+
+[deps]
+
+source_file="res://Shaders/filmic_grade.glsl"
+dest_files=["res://.godot/imported/filmic_grade.glsl-250b44a0173658a9381c80523bd98f11.res"]
+
+[params]
+
