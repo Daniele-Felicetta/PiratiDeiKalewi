@@ -4,8 +4,9 @@ This repository is **Pirati dei Kalewi**, the pirate edition of Prying Eyes, and
 is `docs/README.md`.
 
 1. **No Unity.** There is no `unity/` folder and none comes back (`tools/godot_kit.py check` fails on it). The code came from the Prying
-   Eyes repository, where the Unity game still lives: work is brought over from its `claude/godot-forme` branch with a merge, and whatever
-   lands under `unity/` is moved to its place here or dropped.
+   Eyes repository, where the Unity game still lives, but this repository is a project of its own: it started from that repository's
+   `claude/pirati` branch and carries none of its history, so there is no merge from there (git refuses: unrelated histories). Copy over
+   the files you need instead; whatever lands under `unity/` is moved to its place here or dropped.
 2. **Rules** (`godot/Rules`): the game's logic that needs no engine; no Godot types. New logic of this kind goes there, with its checks in
    a lab under `tools/`.
 3. **Libraries** (`godot/Libraries`): reusable, no engine, no game names.
