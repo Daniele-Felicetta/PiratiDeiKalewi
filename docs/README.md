@@ -8,6 +8,7 @@ The [project README](../README.md) says what the game is and how to run it.
 | --- | --- |
 | [godot-kit.md](engineering/godot-kit.md) | The reusable Godot 4 .NET kit, the game's project, the command line and the checks. |
 | [save-system.md](engineering/save-system.md) | The save library and the rules for saves: the files on disk, what happens when one is read, how to change what a save holds without breaking old ones. |
+| [defects-plan.md](engineering/defects-plan.md) | What was checked, the leads found (a null warning, a failing shader) and the steps to audit the game for defects. |
 | [track-models.md](engineering/track-models.md) | The rider and the bikes drawn in Blender: the generators and the export. |
 
 ## The game (`game/`)

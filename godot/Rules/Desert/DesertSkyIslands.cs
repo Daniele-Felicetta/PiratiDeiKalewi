@@ -67,6 +67,9 @@ namespace PryingEyes.Deserto
 
         static readonly float[] Turns = { 0f, 7f, -7f, 14f, -14f, 21f, -21f, 30f, -30f, 40f, -40f };
         static readonly float[] Farther = { 0f, 30f, -20f, 60f, 100f };
+        // the wider search of the last stage: the same bearings first, then well away from the plan
+        static readonly float[] WideTurns = { 0f, 7f, -7f, 14f, -14f, 21f, -21f, 30f, -30f, 40f, -40f, 55f, -55f, 70f, -70f, 90f, -90f };
+        static readonly float[] WideFarther = { 0f, 30f, -20f, 60f, 100f, 150f, 220f };
 
         /// <summary>The islands of a world, for a captain whose own island grows <paramref name="growth"/> (0 palms, 1 coral,
         /// 2 mushrooms). The world's seed must already be the one of <see cref="DesertWorld"/>.</summary>
@@ -82,20 +85,24 @@ namespace PryingEyes.Deserto
             {
                 var (bearing, far, floor, scale) = Plans[k];
                 var isle = new Isle { index = k, kind = order[k], name = Name(order[k]), scale = scale, seed = worldSeed * 31 + 977 * (k + 1) };
-                if (!Settle(isle, bearing, far, floor, placed, near))
+                if (!Settle(isle, bearing, far, floor, placed, near, Turns, Farther))
                 {
-                    // a world with tall things all round: higher up there is always room
-                    if (!Settle(isle, bearing, far, floor + 45f, placed, near)) Put(isle, bearing, far, floor + 90f);
+                    // a world with tall things all round: higher up there is always room above, but the rope's foot and the other
+                    // islands do not care about height, so look wider (more bearings, farther out) before giving up
+                    if (!Settle(isle, bearing, far, floor + 45f, placed, near, Turns, Farther)
+                        && !Settle(isle, bearing, far, floor + 45f, placed, near, WideTurns, WideFarther)
+                        && !Settle(isle, bearing, far, floor + 90f, placed, near, WideTurns, WideFarther))
+                        Put(isle, bearing, far, floor + 90f);        // the last resort: nothing is checked
                 }
                 placed.Add(isle);
             }
             return placed.ToArray();
         }
 
-        static bool Settle(Isle isle, float bearing, float far, float floor, List<Isle> placed, List<Site> near)
+        static bool Settle(Isle isle, float bearing, float far, float floor, List<Isle> placed, List<Site> near, float[] turns, float[] farther)
         {
-            foreach (float more in Farther)
-                foreach (float turn in Turns)
+            foreach (float more in farther)
+                foreach (float turn in turns)
                 {
                     Put(isle, bearing + turn, far + more, floor);
                     if (Clear(isle, placed, near)) return true;

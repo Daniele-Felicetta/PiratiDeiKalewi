@@ -205,5 +205,17 @@ static partial class Program
         e.Pick(Bundle.Of(("bone", 1)));
         Reject<ArgumentException>("EXPEDITION_REJECTS_BAD_FRACTION", () => e.Fail(_ => 1.5, out _));
         Check("EXPEDITION_BAD_FRACTION_UNTOUCHED", e.Active && e.Carried.Get("bone") == 1, e.Carried.Snapshot().ToString(), "a rejected policy changes nothing");
+
+        // a bank that cannot take the loot (a balance would pass int.MaxValue) must not swallow it: the trip stays open, the loot carried
+        var full = new Ledger(Bundle.Of(("bone", int.MaxValue)));
+        var trip = new Expedition(full);
+        trip.Begin();
+        trip.Pick(Bundle.Of(("bone", 3), ("heart", 2)));
+        Reject<OverflowException>("EXPEDITION_EXTRACT_FULL_BANK_THROWS", () => trip.Extract());
+        Check("EXPEDITION_EXTRACT_FULL_BANK_KEEPS_LOOT", trip.Active && trip.Carried.Get("bone") == 3 && trip.Carried.Get("heart") == 2 && full.Get("bone") == int.MaxValue && full.Get("heart") == 0 && trip.Banked.IsEmpty,
+            trip.Carried.Snapshot().ToString(), "an extraction the bank refuses loses nothing");
+        Reject<OverflowException>("EXPEDITION_FAIL_FULL_BANK_THROWS", () => trip.Fail(_ => 1.0, out _));
+        Check("EXPEDITION_FAIL_FULL_BANK_KEEPS_LOOT", trip.Active && trip.Carried.Get("bone") == 3 && trip.Carried.Get("heart") == 2 && full.Get("bone") == int.MaxValue,
+            trip.Carried.Snapshot().ToString(), "a failure the bank refuses loses nothing either");
     }
 }

@@ -42,13 +42,16 @@ namespace Production.Economy
             Banked = Banked.Plus(loot);
         }
 
-        /// <summary>Back safe: everything carried is banked. Returns what moved.</summary>
+        /// <summary>Back safe: everything carried is banked. Returns what moved. If the bank cannot take it (a balance would pass
+        /// int.MaxValue) this throws and nothing moves: the loot is still carried and the trip still open.</summary>
         public Bundle Extract()
         {
             if (!Active) throw new InvalidOperationException("ECONOMY_EXPEDITION_INACTIVE");
-            var moved = Carried.TakeAll();
+            var moved = Carried.Snapshot();
+            var banked = Banked.Plus(moved);
             Bank.Deposit(moved);
-            Banked = Banked.Plus(moved);
+            Carried.TakeAll();
+            Banked = banked;
             Active = false;
             return moved;
         }
@@ -68,10 +71,11 @@ namespace Production.Economy
                 kept.Add(new KeyValuePair<string, int>(c.Key, (int)Math.Floor(c.Value * f)));
             }
             var keptBundle = new Bundle(kept);
+            var banked = Banked.Plus(keptBundle);
+            Bank.Deposit(keptBundle);        // before anything is emptied: if the bank refuses, the trip is as it was
             lost = carried.Minus(keptBundle);
             Carried.TakeAll();
-            Bank.Deposit(keptBundle);
-            Banked = Banked.Plus(keptBundle);
+            Banked = banked;
             Active = false;
             return keptBundle;
         }
