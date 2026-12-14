@@ -85,7 +85,8 @@ namespace DesertPrototype
             public bool Guard;
             /// <summary>Its house, seen from above.</summary>
             public Rect2 House;
-            /// <summary>A lord of a place: the mark that keeps it down once fallen.</summary>
+            /// <summary>The mark that keeps it down once fallen: a lord's in DesertMode.BossesDown, any other's in
+            /// DesertMode.Taken.</summary>
             public long LordMemory;
             public int Id;
             public DesertTarget Quarry;
@@ -748,7 +749,7 @@ namespace DesertPrototype
         }
 
         /// <summary>How many of a floor's guards are still about, those on their way included; one that has fallen under
-        /// 'lowest' is gone (nobody's kill).</summary>
+        /// 'lowest' is gone (nobody's kill), and remembered as gone if it was remembered.</summary>
         public int GuardsLeft((long, int) unit, float lowest)
         {
             int left = 0;
@@ -758,8 +759,14 @@ namespace DesertPrototype
             foreach (EnemyRig r in held.Guards)
             {
                 if (!GodotObject.IsInstanceValid(r) || r.IsQueuedForDeletion() || r.IsDead) continue;
-                if (r.GlobalPosition.Y < lowest) Despawn(r);
-                else left++;
+                if (r.GlobalPosition.Y >= lowest)
+                {
+                    left++;
+                    continue;
+                }
+                long memory = _enemies.Find(t => t.Rig == r)?.LordMemory ?? 0;
+                if (memory != 0) (r.IsBoss ? DesertMode.BossesDown : DesertMode.Taken).Add(memory);
+                Despawn(r);
             }
             return left;
         }
@@ -912,6 +919,7 @@ namespace DesertPrototype
                 MoveSpeed = speed,
                 Behavior = kind.Behavior,
                 ModelScale = kind.Scale,
+                Impact = kind.Impact,
                 IsBoss = boss,
                 BossTitle = customBossTitle ?? (kindName == "Cardinale" ? Edition.T("Il Cardinale") : ""),
                 IsFlying = kind.Flying,
@@ -1098,6 +1106,18 @@ namespace DesertPrototype
 
             rig.OnShotCharge = r => OnPlaySound?.Invoke("scope_tone", r.AimPoint, 0.6f, 0.45f);
             Species species = DesertBestiary.Of(tracked.KindName);
+            // its voice as it wakes (and as it dies: HandleEnemyKilled); the leaper's spring; a body coming down raises dust
+            if (species.Cry != null)
+            {
+                Action<EnemyRig> woke = rig.OnWoken;
+                rig.OnWoken = r =>
+                {
+                    woke?.Invoke(r);
+                    OnPlaySound?.Invoke(species.Cry, r.AimPoint, 0.85f, 0.92f + (float)_rng.NextDouble() * 0.16f);
+                };
+            }
+            rig.OnLeap = r => OnPlaySound?.Invoke("knife_swish", r.GlobalPosition + Vector3.Up, 0.75f, 0.48f);
+            rig.OnBodyLanded = (r, at, speed) => BodyDown(at, speed, r.ModelScale);
             rig.OnBolts = (r, origin, aim, count) => LaunchBolts(tracked, species, origin, aim, count);
 
             rig.OnSpotted = r =>
@@ -1330,30 +1350,25 @@ namespace DesertPrototype
             var streak = new Color(def.tracerColor.r, def.tracerColor.g, def.tracerColor.b, def.tracerColor.a);
             foreach (Vector3 end in ends) _fx.SpawnTracer(muzzle, end, streak, MathF.Max(0.014f, def.tracerWidth * 1.6f), 0.07f);
             if (def.suppressed) return;
-            var flash = new OmniLight3D
+            // Unity's gunman flash: the two crossed stars along the shot (17 cm times the weapon's flash, 0.85-1.15 of it)
+            // and a light 40 cm ahead for 0.06 s; eight flashes made once and passed round
+            MuzzleFlash flash = _gunFlashes[_gunFlashNext];
+            if (flash == null || !IsInstanceValid(flash))
             {
-                LightColor = new Color(def.flashColor.r, def.flashColor.g, def.flashColor.b),
-                LightEnergy = (longRifle ? 3f : 1.6f) * def.flash,
-                OmniRange = longRifle ? 7f : 4.5f,
-                ShadowEnabled = false
-            };
-            flash.AddChild(new MeshInstance3D
-            {
-                Mesh = new SphereMesh { Radius = 0.07f * def.flash, Height = 0.14f * def.flash, RadialSegments = 8, Rings = 4 },
-                MaterialOverride = new StandardMaterial3D
-                {
-                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                    AlbedoColor = new Color(1f, 0.86f, 0.55f)
-                },
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
-            AddChild(flash);
-            flash.GlobalPosition = muzzle;
-            GetTree().CreateTimer(0.06).Timeout += () =>
-            {
-                if (IsInstanceValid(flash)) flash.QueueFree();
-            };
+                flash = _gunFlashes[_gunFlashNext] = MuzzleFlash.Create(lightRange: 7f);
+                flash.TopLevel = true;
+                AddChild(flash);
+            }
+            _gunFlashNext = (_gunFlashNext + 1) % _gunFlashes.Length;
+            Vector3 ahead = ends.Count > 0 && ends[0].DistanceSquaredTo(muzzle) > 0.01f ? (ends[0] - muzzle).Normalized() : Vector3.Forward;
+            flash.GlobalTransform = new Transform3D(Basis.LookingAt(ahead, MathF.Abs(ahead.Y) > 0.98f ? Vector3.Right : Vector3.Up), muzzle);
+            var tint = new Color(def.flashColor.r, def.flashColor.g, def.flashColor.b);
+            flash.Fire(0.17f * def.flash * (float)GD.RandRange(0.85, 1.15), Colors.White.Lerp(tint, 0.7f),
+                       lightEnergy: (longRifle ? 3f : 1.6f) * def.flash, lightSeconds: 0.06f, lightColor: tint, lightRange: longRifle ? 7f : 4.5f);
         }
+
+        private readonly MuzzleFlash[] _gunFlashes = new MuzzleFlash[8];
+        private int _gunFlashNext;
 
         // ------------------------------------------------------------------ Tower Snipers (DesertSnipers + TowerSnipers)
         private void UpdateTowerSnipers()
@@ -1794,6 +1809,9 @@ namespace DesertPrototype
         private void HandleEnemyKilled(TrackedEnemy te)
         {
             TotalKills++;
+            Species kind = DesertBestiary.Of(te.KindName);
+            if (kind.Cry != null) OnPlaySound?.Invoke(kind.Cry, te.Rig.AimPoint, 1f, 0.78f + (float)_rng.NextDouble() * 0.1f);
+            if (kind.Breaks != null) OnPlaySound?.Invoke(kind.Breaks, te.Rig.AimPoint, 1f, 0.62f + (float)_rng.NextDouble() * 0.12f);
             _fireTurns.Release(te.Id);
             CombatBridge?.ReportEnemyState(te.Rig.EnemyId, te.Rig.GlobalPosition, true);
             int who = CreditedSeat(te.Rig.LastHitBy, te.Rig.GlobalPosition);
@@ -1823,6 +1841,7 @@ namespace DesertPrototype
                 World?.RecordBossDown(bossId);
                 OnToast?.Invoke(-1, $"{Edition.T(bossId)} abbattuto!");
             }
+            else if (te.LordMemory != 0) DesertMode.Taken.Add(te.LordMemory);   // a remembered hand stays fallen too
         }
 
         private int KillPoints(int points) => (int)MathF.Round(points * (KillPointsMul?.Invoke() ?? 1f));

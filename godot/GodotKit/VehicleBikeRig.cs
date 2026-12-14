@@ -624,10 +624,11 @@ namespace GodotKit
                 SetRiderCamera(!IsThirdPerson);
 
             // Head look
-            if (input.LookDelta.LengthSquared() > 0f)
+            Vector2 look = input.Look(dt);
+            if (look.LengthSquared() > 0f)
             {
-                _headLookYaw = Mathf.Clamp(_headLookYaw + input.LookDelta.X, -1.75f, 1.75f);
-                _headLookPitch = Mathf.Clamp(_headLookPitch + input.LookDelta.Y, -0.85f, 0.85f);
+                _headLookYaw = Mathf.Clamp(_headLookYaw + look.X, -1.75f, 1.75f);
+                _headLookPitch = Mathf.Clamp(_headLookPitch + look.Y, -0.85f, 0.85f);
                 _headLookIdle = 0f;
             }
             else

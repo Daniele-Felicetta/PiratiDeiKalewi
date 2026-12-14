@@ -28,6 +28,27 @@ namespace DesertPrototype
 
             public void Post(Vector3 foot, float radius, float high) =>
                 Solid.Add((new CylinderShape3D { Radius = radius, Height = high }, new Transform3D(Basis.Identity, foot + Vector3.Up * (high * 0.5f))));
+
+            /// <summary>A round spar from one point to another, at any slant.</summary>
+            public void Spar(Vector3 a, Vector3 b, float radius)
+            {
+                Vector3 d = b - a;
+                float length = d.Length();
+                if (length < 0.01f) return;
+                Vector3 y = d / length;
+                Vector3 x = (Mathf.Abs(y.Y) < 0.95f ? y.Cross(Vector3.Up) : y.Cross(Vector3.Right)).Normalized();
+                Solid.Add((new CylinderShape3D { Radius = radius, Height = length }, new Transform3D(new Basis(x, y, x.Cross(y)), (a + b) * 0.5f)));
+            }
+
+            /// <summary>A stem that leans as the square of its height (a palm's, a mushroom's), turned and scaled as its mesh
+            /// is, in three spars.</summary>
+            public void Stem(Vector3 foot, Basis turn, float lean, float tall, float bottom, float top)
+            {
+                Vector3 At(float t) => foot + turn * new Vector3(lean * t * t, tall * t, 0f);
+                float scale = turn.Scale.Y;
+                for (int i = 0; i < 3; i++)
+                    Spar(At(i / 3f), At((i + 1) / 3f), Mathf.Lerp(bottom, top, (i + 0.5f) / 3f) * scale);
+            }
         }
 
         private void Raise(SkyIsle isle, Material rock)
@@ -36,6 +57,8 @@ namespace DesertPrototype
             Hanging(isle);
             var made = new Build3D();
             Davit(isle, made);
+            Anchors(isle, made);
+            Guns(isle, made);
             Camp(isle, made);
             Landmark(isle, made);
             Growth(isle, made);
@@ -193,11 +216,11 @@ namespace DesertPrototype
             Vector3 mast = foot + side * 2.6f - outwards * 0.6f;
             m.Surf = IslandMesh.Organic;
             m.Frustum(mast, mast + Vector3.Up * 11f, 0.17f, 0.09f, 10, Timber);
-            made.Post(mast, 0.2f, 4f);
+            made.Post(mast, 0.17f, 11f);
             m.Quad(mast + Vector3.Up * 10.9f, mast + side * 3.4f + Vector3.Up * 10.2f, mast + side * 3.4f + Vector3.Up * 10.2f, mast + Vector3.Up * 9.2f, outwards, Pennant);
             m.Quad(mast + Vector3.Up * 10.9f, mast + side * 3.4f + Vector3.Up * 10.2f, mast + side * 3.4f + Vector3.Up * 10.2f, mast + Vector3.Up * 9.2f, -outwards, Pennant);
 
-            isle.Rope(DesertIslandSystem.RopeLook());
+            isle.Rope(LineLook());
         }
 
         /// <summary>The anchor that holds the island, bitten into the sand at the foot of the rope, with a lamp.</summary>
@@ -248,7 +271,7 @@ namespace DesertPrototype
             m.Surf = IslandMesh.Smooth;
             m.Frustum(camp + Vector3.Up * 0.1f, camp + Vector3.Up * 0.72f, 0.24f, 0.01f, 8, new Color(1f, 0.52f, 0.12f), false, false);
             m.Emit = 0f;
-            isle.Lamp(camp + Vector3.Up * 0.9f, new Color(1f, 0.55f, 0.2f), 11f, 0.45f, 2.2f);
+            isle.Lamp(camp + Vector3.Up * 0.9f, new Color(1f, 0.55f, 0.2f), 11f, 0.45f, 2.2f, flicker: 0.3f);
             made.Post(camp, 0.7f, 0.4f);
 
             // the stores about it
@@ -394,7 +417,7 @@ namespace DesertPrototype
                 m.Quad(yard + back * 2.1f, yard - back * 0.2f, yard - back * 0.4f + Vector3.Down * 2.9f, yard + back * 1.5f + Vector3.Down * 1.5f, face, Canvas);
                 m.Quad(yard - back * 0.4f, yard - back * 2f, yard - back * 1.6f + Vector3.Down * 1.1f, yard - back * 0.6f + Vector3.Down * 2f, face, Canvas);
             }
-            // solid: what is left of the near side, the standing side in lengths, and the foot of the mast
+            // solid: what is left of the near side, the standing side in lengths, and the mast
             foreach (float u in new[] { -0.58f, 0.58f })
                 made.Block(Rib(u, 0.18f, -1f) * new Vector3(1f, 0f, 1f) + Vector3.Up * 0.45f, new Vector3(0.35f, 0.7f, length * 0.3f), yaw);
             for (int i = 0; i < 4; i++)
@@ -402,7 +425,7 @@ namespace DesertPrototype
                 float u = -0.69f + i * 0.46f;
                 made.Block(Rib(u, 0.66f, 1f) * new Vector3(1f, 0f, 1f) + Vector3.Up * 1.1f, new Vector3(0.6f, 2.4f, length * 0.23f), yaw);
             }
-            made.Post(at, 0.3f, 3f);
+            made.Spar(heel, head, 0.22f);
             Node3D stock = DesertPirateProps.SpareAnchor();
             stock.Position = at + along * (length * 0.5f) - back * 1.9f;
             stock.Rotation = new Vector3(0f, yaw + 0.7f, Mathf.DegToRad(-24f));
@@ -457,6 +480,10 @@ namespace DesertPrototype
             m.Frustum(at + Vector3.Up * (high + 2.5f), at + Vector3.Up * (high + 4.1f), 1.7f, 0.12f, 16, Red);
             m.Frustum(at + Vector3.Up * (high + 4.1f), at + Vector3.Up * (high + 5.2f), 0.06f, 0.02f, 8, Iron);
             made.Post(at, low, 6f);
+            made.Post(at + Vector3.Up * 6f, Mathf.Lerp(low, narrow, 6f / high), high - 6f);
+            made.Post(at + Vector3.Up * high, narrow + 0.8f, 0.3f);
+            made.Post(at + Vector3.Up * (high + 0.3f), 1.35f, 2.2f);
+            made.Post(at + Vector3.Up * (high + 2.5f), 1.05f, 1.2f);
             isle.Lamp(at + Vector3.Up * (high + 1.4f), new Color(1f, 0.82f, 0.5f), 40f, 0.3f, 3.5f);
 
             var beam = new Node3D { Position = at + Vector3.Up * (high + 1.4f), Visible = false };
@@ -568,7 +595,7 @@ namespace DesertPrototype
             Facades.FloorBuilder.ShipMast(mb, Facades.FacadeKit.Cathedral(), new Mesh3(mast.X, mast.Y, mast.Z), 16f, 7.5f, new Mesh3(p.outX, 0f, p.outZ));
             mb.Flush(isle, "BlackColours");
             Facades.FacadeKit.SailKind = sails;
-            made.Post(mast, 0.3f, 6f);
+            made.Post(mast, 0.3f, 16f);
         }
 
         /// <summary>The growth of the island at its greatest: one that is seen from far away.</summary>
@@ -581,12 +608,30 @@ namespace DesertPrototype
                 _ => (DesertPirateIsland.Palm(1.3f), 2.1f, 0.6f)
             };
             isle.AddChild(new MeshInstance3D { Name = "Giant", Mesh = mesh, Position = at, Scale = Vector3.One * size });
-            made.Post(at, trunk, 5f);
+            if (isle.Plan.kind == Kind.Coral) made.Post(at, trunk, mesh.GetAabb().End.Y * size * 0.75f);
+            else Solid(made, at, Basis.Identity.Scaled(Vector3.One * size), isle.Plan.kind == Kind.Mushrooms, isle.Plan.kind == Kind.Mushrooms ? 2 : 0, 1.3f);
             Color glow = isle.Plan.kind == Kind.Coral ? new Color(1f, 0.45f, 0.25f) : isle.Plan.kind == Kind.Mushrooms ? new Color(0.45f, 0.45f, 1f) : new Color(0.35f, 0.9f, 0.7f);
             isle.Lamp(at + Vector3.Up * 4.5f, glow, 16f, 0f, 1.6f);
         }
 
         // ------------------------------------------------------------------ what grows
+
+        /// <summary>The solid of a palm or a mushroom as its mesh stands (DesertPirateIsland): the stem all the way up, and a
+        /// mushroom's cap, wide enough to land on.</summary>
+        private static void Solid(Build3D made, Vector3 foot, Basis turn, bool mushroom, int variant, float palmLean)
+        {
+            if (!mushroom)
+            {
+                made.Stem(foot, turn, palmLean, DesertPirateIsland.PalmTall, 0.27f, 0.14f);
+                return;
+            }
+            var (tall, lean, k) = DesertPirateIsland.MushroomStem(variant);
+            made.Stem(foot, turn, lean, tall, 0.36f * k, 0.2f * k);
+            Vector3 cap = foot + turn * new Vector3(lean, tall, 0f);
+            float s = k * turn.Scale.Y;
+            made.Post(cap + Vector3.Down * (0.36f * s), 1.5f * s, 0.66f * s);
+            made.Post(cap + Vector3.Up * (0.3f * s), 0.9f * s, 0.38f * s);
+        }
 
         private void Growth(SkyIsle isle, Build3D made)
         {
@@ -594,7 +639,7 @@ namespace DesertPrototype
             var rng = new Random(p.seed);
             int growth = p.kind == Kind.Coral ? 1 : p.kind == Kind.Mushrooms ? 2 : 0;
 
-            List<(float x, float z)> trees = DesertSkyIslands.Trees(p);
+            List<(float x, float z)> trees = DesertSkyIslands.Trees(p, _linePlans);
             if (trees.Count > 0)
             {
                 ArrayMesh[] kinds = growth == 1 ? new[] { DesertPirateIsland.Coral(0), DesertPirateIsland.Coral(2) }
@@ -604,12 +649,11 @@ namespace DesertPrototype
                 {
                     var (x, z) = trees[i];
                     float size = 0.8f + (float)rng.NextDouble() * 0.4f;
-                    isle.AddChild(new MeshInstance3D
-                    {
-                        Name = "Tree", Mesh = kinds[i % kinds.Length], VisibilityRangeEnd = 700f,
-                        Transform = new Transform3D(new Basis(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau).Scaled(Vector3.One * size), new Vector3(x, DesertIsland.DeckY - 0.05f, z))
-                    });
-                    made.Post(new Vector3(x, DesertIsland.DeckY, z), 0.26f * size, 3.2f);
+                    Basis turn = new Basis(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau).Scaled(Vector3.One * size);
+                    var foot = new Vector3(x, DesertIsland.DeckY - 0.05f, z);
+                    isle.AddChild(new MeshInstance3D { Name = "Tree", Mesh = kinds[i % kinds.Length], VisibilityRangeEnd = 700f, Transform = new Transform3D(turn, foot) });
+                    if (growth == 1) made.Post(foot, 0.26f * size, kinds[i % kinds.Length].GetAabb().End.Y * size * 0.7f);
+                    else Solid(made, foot, turn, growth == 2, i % kinds.Length, i % kinds.Length == 0 ? 0.7f : 1.5f);
                 }
             }
 
@@ -695,6 +739,7 @@ namespace DesertPrototype
                 0, DesertSkyIslands.ChestGrade(p.kind), true);
             chest.Depth = DesertSkyIslands.ChestGrade(p.kind);
             chest.OnSpent = () => DesertMode.Taken.Add(memory);
+            chest.Shut = () => IsTaken(p) ? null : "SCRIGNO DELLA CIURMA — si apre quando l'isola è tua";
             isle.Chest = chest;
         }
     }

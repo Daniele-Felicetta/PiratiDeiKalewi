@@ -47,6 +47,8 @@ namespace GodotKit
     public sealed class ScatterBatchHandle
     {
         public MultiMeshInstance3D MeshInstance { get; }
+        /// <summary>The same copies drawn with a simpler mesh (for far away), or null; cleared together with MeshInstance.</summary>
+        public MultiMeshInstance3D FarInstance { get; }
         public StaticBody3D SolidBody { get; }
         public IReadOnlyList<Vector3> Positions => _positions;
         public IReadOnlyList<CollisionShape3D> Colliders => _colliders;
@@ -57,11 +59,13 @@ namespace GodotKit
 
         internal ScatterBatchHandle(
             MultiMeshInstance3D meshInstance,
+            MultiMeshInstance3D farInstance,
             StaticBody3D solidBody,
             Vector3[] positions,
             CollisionShape3D[] colliders)
         {
             MeshInstance = meshInstance;
+            FarInstance = farInstance;
             SolidBody = solidBody;
             _positions = positions;
             _colliders = colliders;
@@ -112,6 +116,8 @@ namespace GodotKit
             _cleared[index] = true;
             var hidden = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), _positions[index]);
             mm.SetInstanceTransform(index, hidden);
+            if (FarInstance != null && GodotObject.IsInstanceValid(FarInstance))
+                FarInstance.Multimesh?.SetInstanceTransform(index, hidden);
             var col = _colliders[index];
             if (col != null && GodotObject.IsInstanceValid(col))
                 col.Disabled = true;
@@ -145,13 +151,22 @@ namespace GodotKit
             Node3D colliderParent = null,
             float solidRadius = 0f,
             float solidHeight = 2.4f,
-            bool registerKeepClear = true)
+            bool registerKeepClear = true,
+            Mesh farMesh = null)
         {
             var mm = new MultiMesh
             {
                 TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                 UseColors = true,
                 Mesh = mesh,
+                InstanceCount = instances.Count
+            };
+            // a simpler drawing of the same copies, which the caller shows far away (visibility ranges)
+            MultiMesh far = farMesh == null ? null : new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                Mesh = farMesh,
                 InstanceCount = instances.Count
             };
 
@@ -180,10 +195,12 @@ namespace GodotKit
                 if (cleared)
                 {
                     mm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), pos));
+                    far?.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), pos));
                 }
                 else
                 {
                     mm.SetInstanceTransform(i, instances[i].Transform);
+                    far?.SetInstanceTransform(i, instances[i].Transform);
                     if (solidBody != null && sharedShape != null)
                     {
                         float sx = instances[i].Transform.Basis.Scale.X;
@@ -200,6 +217,7 @@ namespace GodotKit
                 }
 
                 mm.SetInstanceColor(i, instances[i].Color);
+                far?.SetInstanceColor(i, instances[i].Color);
             }
 
             var instance = new MultiMeshInstance3D
@@ -208,8 +226,14 @@ namespace GodotKit
                 Multimesh = mm,
                 MaterialOverride = material
             };
+            MultiMeshInstance3D farInstance = far == null ? null : new MultiMeshInstance3D
+            {
+                Name = name + "_Far",
+                Multimesh = far,
+                MaterialOverride = material
+            };
 
-            var handle = new ScatterBatchHandle(instance, solidBody, positions, colliders);
+            var handle = new ScatterBatchHandle(instance, farInstance, solidBody, positions, colliders);
             if (registerKeepClear)
             {
                 PruneDeadBatches();

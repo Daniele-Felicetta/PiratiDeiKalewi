@@ -909,19 +909,10 @@ namespace DesertPrototype
             Vanish(root, life);
         }
 
+        // the pieces of a blast live in the shared, pooled ImpactFx (the thrown devices use them too)
         private void Sparks(Vector3 at, Color col, int amount, float speed, float life)
         {
-            if (!IsInsideTree()) return;
-            CpuParticles3D p = AfflictionLook.Puffs(col, BaseMaterial3D.BlendModeEnum.Add, amount, life, 0.16f, new Vector3(0f, -4f, 0f), speed);
-            p.TopLevel = true;
-            p.OneShot = true;
-            p.Explosiveness = 0.95f;
-            p.Spread = 180f;
-            p.EmissionSphereRadius = 0.15f;
-            AddChild(p);
-            p.GlobalPosition = at;
-            p.Emitting = true;
-            Vanish(p, life + 0.3f);
+            if (IsInsideTree()) ImpactFx.Of(this)?.Embers(at, col, amount, speed, life);
         }
 
         /// <summary>A cone of frost out of the palm.</summary>
@@ -943,30 +934,13 @@ namespace DesertPrototype
 
         private void Glow(Vector3 at, Color col, float energy, float range, float seconds)
         {
-            if (!IsInsideTree()) return;
-            var light = new OmniLight3D { TopLevel = true, LightColor = col, LightEnergy = energy, OmniRange = range };
-            AddChild(light);
-            light.GlobalPosition = at;
-            light.CreateTween().TweenProperty(light, "light_energy", 0f, seconds);
-            Vanish(light, seconds + 0.05f);
+            if (IsInsideTree()) ImpactFx.Of(this)?.Glow(at, col, energy, range, seconds);
         }
 
         /// <summary>A ring that runs outward across the ground.</summary>
         private void Ring(Vector3 at, float radius, Color col)
         {
-            if (!IsInsideTree()) return;
-            var ring = new MeshInstance3D
-            {
-                TopLevel = true,
-                Mesh = new TorusMesh { InnerRadius = 0.9f, OuterRadius = 1f },
-                MaterialOverride = Glowing(new Color(col, 0.55f), 2.4f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            AddChild(ring);
-            ring.GlobalPosition = at;
-            ring.Scale = new Vector3(0.4f, 0.4f, 0.4f);
-            ring.CreateTween().TweenProperty(ring, "scale", new Vector3(radius, radius * 0.25f, radius), 0.35).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
-            Vanish(ring, 0.38);
+            if (IsInsideTree()) ImpactFx.Of(this)?.Ring(at, radius, col);
         }
 
         public DesertHudMagic BuildHudMagic()

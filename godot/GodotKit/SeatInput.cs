@@ -12,8 +12,14 @@ namespace GodotKit
         public int SeatIndex;
         /// <summary>X: strafe/steer (-1 left, +1 right). Y: throttle/move (-1 back, +1 forward).</summary>
         public Vector2 Move;
-        /// <summary>Look angular delta for this frame (radians in yaw X, pitch Y).</summary>
+        /// <summary>Look angular delta for this frame (radians in yaw X, pitch Y): what the mouse moved.</summary>
         public Vector2 LookDelta;
+        /// <summary>Look turning speed (radians per second, yaw X, pitch Y): what a stick holds. Whoever reads it turns
+        /// it into an angle with its own step, so a pad turns evenly whatever the frame rate and whichever step read it.</summary>
+        public Vector2 LookRate;
+
+        /// <summary>The angle to turn over a step of 'dt' seconds: the mouse's delta and the stick's rate.</summary>
+        public readonly Vector2 Look(float dt) => LookDelta + LookRate * dt;
 
         public bool JumpHeld;
         public bool JumpPressed;
@@ -65,6 +71,7 @@ namespace GodotKit
             if (b.Move.LengthSquared() > a.Move.LengthSquared()) s.Move = b.Move;
             if (s.Lean == 0f) s.Lean = b.Lean;
             s.LookDelta = a.LookDelta + b.LookDelta;
+            s.LookRate = a.LookRate + b.LookRate;
             s.JumpHeld |= b.JumpHeld;
             s.SprintHeld |= b.SprintHeld;
             s.CrouchHeld |= b.CrouchHeld;
@@ -354,9 +361,19 @@ namespace GodotKit
         public Func<int> Device { get; set; }
         public int DeviceId => Device?.Invoke() ?? -1;
         public bool Enabled { get; set; } = true;
-        public float Deadzone { get; set; } = 0.16f;
-        public float LookSpeedRadPerSec { get; set; } = 2.9f;
+        /// <summary>The dead zones XInput advises for the left and the right stick (Unity's).</summary>
+        public const float MoveDeadzone = 7849f / 32767f, LookDeadzone = 8689f / 32767f;
+        /// <summary>Turning speed with the stick all the way, at sensitivity 1 (rad/s): about 183 degrees a second across.</summary>
+        public const float YawRate = 3.2f, PitchRate = 2.2f;
+        /// <summary>A trigger fires past half its travel and lets go under a third (no flicker on the edge).</summary>
+        public const float TriggerOn = 0.5f, TriggerOff = 0.3f;
+        /// <summary>The player's controller sensitivity: a factor on both turning speeds.</summary>
+        public float LookSensitivity { get; set; } = 1f;
         public bool InvertY { get; set; } = false;
+
+        /// <summary>How much of the full turn a stick bent by 'k' (0..1 past the dead zone) gives: slow near the middle
+        /// for fine aim, full at the end.</summary>
+        public static float Curve(float k) => k * (0.45f + 0.55f * k);
 
         private bool _prevJump, _prevCrouch, _prevFire, _prevAim, _prevMelee, _prevWater, _prevPause;
         private bool _crouchLatch, _sprintLatch, _prevSprint, _stickWhileAiming;
@@ -378,27 +395,32 @@ namespace GodotKit
             if (!Enabled || device < 0) return state;
 
             bool Down(JoyButton b) => Input.IsJoyButtonPressed(device, b);
-            Vector2 Stick(JoyAxis x, JoyAxis y)
+            Vector2 Stick(JoyAxis x, JoyAxis y, float dead)
             {
                 var v = new Vector2(Input.GetJoyAxis(device, x), Input.GetJoyAxis(device, y));
                 float len = v.Length();
-                if (len < Deadzone) return Vector2.Zero;
-                return v / len * Mathf.Min(1f, (len - Deadzone) / (1f - Deadzone));
+                if (len < dead) return Vector2.Zero;
+                return v / len * Mathf.Min(1f, (len - dead) / (1f - dead));
             }
 
-            Vector2 move = Stick(JoyAxis.LeftX, JoyAxis.LeftY);
+            Vector2 move = Stick(JoyAxis.LeftX, JoyAxis.LeftY, MoveDeadzone);
             state.Move = new Vector2(move.X, -move.Y);
-            // squared: small deflections aim finely, full deflection turns fast
-            Vector2 look = Stick(JoyAxis.RightX, JoyAxis.RightY);
-            look *= look.Length();
-            state.LookDelta = new Vector2(look.X, -look.Y * (InvertY ? -0.75f : 0.75f)) * LookSpeedRadPerSec * dt;
+            // a rate, not an angle: each step turns it by its own time (Unity's curve and speeds)
+            Vector2 look = Stick(JoyAxis.RightX, JoyAxis.RightY, LookDeadzone);
+            float bent = look.Length();
+            if (bent > 0f)
+            {
+                Vector2 rate = look / bent * (Curve(bent) * LookSensitivity);
+                state.LookRate = new Vector2(rate.X * YawRate, -rate.Y * PitchRate * (InvertY ? -1f : 1f));
+            }
 
             ulong now = Time.GetTicksMsec();
             bool jump = Down(JoyButton.A);
             bool crouch = Down(JoyButton.B);
             bool sprint = Down(JoyButton.LeftStick);
-            bool fire = Input.GetJoyAxis(device, JoyAxis.TriggerRight) > 0.35f;
-            bool aim = Input.GetJoyAxis(device, JoyAxis.TriggerLeft) > 0.35f;
+            float rt = Input.GetJoyAxis(device, JoyAxis.TriggerRight), lt = Input.GetJoyAxis(device, JoyAxis.TriggerLeft);
+            bool fire = rt > (_prevFire ? TriggerOff : TriggerOn);
+            bool aim = lt > (_prevAim ? TriggerOff : TriggerOn);
             bool melee = Down(JoyButton.RightStick);
             bool water = Down(JoyButton.RightShoulder);
             bool pause = Down(JoyButton.Start);
@@ -484,8 +506,8 @@ namespace GodotKit
             _prevJump = Down(JoyButton.A);
             _prevCrouch = Down(JoyButton.B);
             _prevSprint = Down(JoyButton.LeftStick);
-            _prevFire = Input.GetJoyAxis(device, JoyAxis.TriggerRight) > 0.35f;
-            _prevAim = Input.GetJoyAxis(device, JoyAxis.TriggerLeft) > 0.35f;
+            _prevFire = Input.GetJoyAxis(device, JoyAxis.TriggerRight) > TriggerOn;
+            _prevAim = Input.GetJoyAxis(device, JoyAxis.TriggerLeft) > TriggerOn;
             _prevMelee = Down(JoyButton.RightStick);
             _prevWater = Down(JoyButton.RightShoulder);
             _prevPause = Down(JoyButton.Start);

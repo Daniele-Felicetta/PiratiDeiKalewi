@@ -151,6 +151,17 @@ namespace DesertPrototype
         private static void Knob(Sculpt m, Material mat, Vector3 at, float r) =>
             m.Turn(mat, at, 9, new Vector2(0.001f, -r), new Vector2(r * 0.75f, -r * 0.65f), new Vector2(r, 0f), new Vector2(r * 0.75f, r * 0.65f), new Vector2(0.001f, r));
 
+        /// <summary>How tall a palm's trunk stands before its crown (it leans along +x, as the square of the height).</summary>
+        internal const float PalmTall = 6.2f;
+
+        /// <summary>The tallest stem of a growth of mushrooms: how tall, how far it leans along +x (as the square of the
+        /// height), and the scale of its cap (its rim is 1.76 of it out, its crown 0.82 of it up).</summary>
+        internal static (float tall, float lean, float k) MushroomStem(int variant)
+        {
+            float tall = 4.8f + 0.5f * variant;
+            return (tall, 0.3f + 0.25f * variant, tall / 4.8f);
+        }
+
         internal static ArrayMesh Palm(float lean)
         {
             var bark = Matte(new Color(0.34f, 0.23f, 0.13f));
@@ -161,7 +172,7 @@ namespace DesertPrototype
             var m = new Sculpt();
 
             const int rings = 12;
-            const float tall = 6.2f;
+            const float tall = PalmTall;
             Vector3 Spine(float t) => new(lean * t * t, tall * t, 0f);
             for (int i = 0; i < rings; i++)
             {
@@ -264,7 +275,8 @@ namespace DesertPrototype
                     Knob(m, spot, top + new Vector3(MathF.Cos(a) * d, y, MathF.Sin(a) * d) * k, 0.085f * k);
                 }
             }
-            One(Vector3.Zero, 4.8f + 0.5f * variant, 0.3f + 0.25f * variant, 14);
+            var (stemTall, stemLean, _) = MushroomStem(variant);
+            One(Vector3.Zero, stemTall, stemLean, 14);
             One(new Vector3(0.55f, 0f, 0.35f), 1.25f, 0.35f, 5);
             One(new Vector3(-0.42f, 0f, 0.48f), 0.7f, -0.15f, 0);
             return m.Build();

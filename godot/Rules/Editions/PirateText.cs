@@ -285,6 +285,7 @@ namespace PryingEyes
             { "Cardinale", "Commodoro" },
             { "Appestato", "Scorbutico" },
             { "Statua", "Polena" },
+            { "Occhio", "Fregata" },
 
             // ------------------------------------------------ medals and drops
             { "Mira divina", "Mira da fuoriclasse" },

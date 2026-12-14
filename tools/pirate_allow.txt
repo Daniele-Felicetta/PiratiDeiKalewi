@@ -14,7 +14,7 @@
 godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|SagratoSlab
 godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|SagratoFloorSolid
 godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|Pulpit
-godot/DesertPrototype/Scripts/DesertCathedralWorks.cs|Altare
+godot/DesertPrototype/Scripts/AltareNode.cs|Altare
 godot/DesertPrototype/Scripts/DesertYardProps.Posts.cs|SagratoWell
 
 # a damage source, replaced with "Nemico" before it is shown

@@ -17,6 +17,7 @@ namespace DesertPrototype
         // only the kinds that wear the monk's body: the eyes, the jellyfish, the lantern and the chest dress themselves
         private static Action<Node3D> PirateFor(string kind) => kind switch
         {
+            "Medusa" => DesertJellyRig.Attach,   // no costume: what moves it, the same in both editions
             "Monaco" => Buccaneer,
             "Abate" => Captain,
             "Cardinale" => Commodore,

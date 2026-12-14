@@ -24,7 +24,7 @@ The failed test and the labs failed for the environment, not the game: the machi
 
 Both code leads were checked and are **not defects**:
 
-1. **Warning CS8625** at `godot/DesertPrototype/Scripts/DesertSiteBuilder.cs` line 817: `RoomSurfaces surfaces = null` is an optional
+1. **Warning CS8625** at `godot/DesertPrototype/Scripts/DesertSiteBuilder.cs` (`RoomBoxFromPlan`): `RoomSurfaces surfaces = null` is an optional
    parameter in a project with nullable references disabled. The warning is harmless and nothing can throw. Not a defect.
 2. **"ERROR: shader failed"** in the output of the Python tests is a string made up by `tools/test_godot_kit.py` (line 231) to check how
    the build helper reports Godot errors. No shader fails. Not a defect.
@@ -70,7 +70,7 @@ Each entry: where, what happens, why, effect on the player, severity. Found by r
   on the route of the player's island or near another island.
 * **Effect:** on a seed where all 110 tries fail, a rope would hang over water or inside a building, so the island could not be reached
   on foot, or it would block the island-ship. I did not find such a seed: it is not known whether one exists.
-* **Why it is not caught:** `SkyIslands` in `tools/desertlab/Program.cs` (line 2975) runs 8 seeds (3 in quick mode) times three growths,
+* **Why it is not caught:** `SkyIslands` in `tools/desertlab/IslandChecks.cs` runs 8 seeds (3 in quick mode) times three growths,
   and only checks the result, so the fallback is exercised only if one of those seeds happens to need it.
 * **Fix:** in the fallback, keep the last position that failed only for height, or keep trying other bearings at the higher floor, and
   make `Place` report (or the lab fail) when an island ended up unchecked. Run the lab over many more seeds once to see whether the
@@ -95,10 +95,9 @@ not at the game running, so every point about how something *looks* needs a look
   eye watched), yet this weapon is neither renamed nor remade. Ten weapons have no pirate name in all (`TARANTOLA`, `BREACHER-12`,
   `LANCE-7`, `MARTELLO-12`, `SENTINELLA`, `CAMPANA-249`, `SPORA`, `PUPILLA`, `RONDA-9`, `ARGINE .45`). Most are neutral words, so that
   may be fine; `PUPILLA` (an eye) and `CAMPANA-249` (a church bell, though a ship has one too) are the two to decide.
-* **M3. The flying eyeball enemy is the Prying Eyes one.** `DesertEnemyLooks.Pirates.cs` says so: "the eyes, the jellyfish, the lantern
-  and the chest dress themselves". The lantern and the chest were remade; the eye (`Models/Occhio/occhio.fbx`) and the jellyfish stay.
-  Idea: decide whether a floating eye belongs in the pirate edition, and if not, a pirate flyer (a seabird, a lit buoy, a ghost ship's
-  lantern) with its own model, using the same flight numbers (`DesertBestiary.Flyer(80f, ...)`).
+* **M3. The flying eyeball enemy is the Prying Eyes one - DONE (14 December 2026).** The eye of Prying Eyes is, in the pirate edition, a
+  frigatebird, the Fregata, built in code with the same flight numbers (`DesertCreatureModels.Frigate.cs`, `DesertBestiary`; see
+  [pirates.md](../game/pirates.md)). The jellyfish stays, with its own model and the rig that animates it ([medusa.md](../game/medusa.md)).
 * **M4. The crew are the monk body with a hat.** `Buccaneer`, `Captain`, `Commodore`, `Flogger` and `Scurvy` strip the monk's accessories
   and add a tricorn, a cutlass, a sash and a coat colour; the body and the animations are the monk's ("same bodies and animations"). The
   hooded silhouette is what a player reads from afar, so the five kinds may be harder to tell apart than they are in Prying Eyes. Idea:
@@ -112,16 +111,18 @@ not at the game running, so every point about how something *looks* needs a look
 * **G1. The pirate edition changes how things look, not how they play.** The island-ship that a crew hauls is the one real change in the
   verbs (it moves only when hired men pull it). Weapons, enemies, perks and the loop are the same numbers under new names. Idea, to
   decide with the maintainer: one or two mechanics that use the sea theme, such as the wind or the crew size changing the speed of the
-  island, boarding the sky islands from the ship, or a cannon that only the island carries. Not planned anywhere in the docs.
+  island, boarding the sky islands from the ship, or a cannon that only the island carries. Partly done on 14 December 2026: the islands
+  in the sky have swivel guns that fire on whoever comes near, columns of rising air that carry the wingsuit up to every island, lines
+  between the islands that are ridden like the ropes, and crews that stay dead ([pirates.md](../game/pirates.md)).
 * **G2. Pace and balance were never played by a person.** The docs say so in several places: prices, jobs and the market of the cathedral
   ([cathedral-and-catacombs.md](../game/cathedral-and-catacombs.md), "Not verified: a human playthrough"), the new ways down from the
   island (how riding off the rim and the wingsuit feel from 170 m: [flying-island.md](../game/flying-island.md), "Not verified"), the
   plane's whole way back, the map with a second player in split screen or co-op ([map.md](../game/map.md)), and the controller
   ([controller.md](../game/controller.md)). Idea: one scripted playthrough checklist for each, played by the maintainer, with notes on
   what felt slow, cheap or unfair.
-* **G3. Co-op between real processes is only tested in one process.** Said in [medusa.md](../game/medusa.md) ("co-op between real
-  processes (only the replica inside one process is tested)") and in track mode. Idea: two instances on one machine, one hosting, joined
-  by the other, with the same checklist as G2.
+* **G3. Online co-op is not played by any check.** Said in [medusa.md](../game/medusa.md) ("online co-op (no check plays it)"), and
+  track mode was run only between two processes on one PC, never over a real network ([track-mode.md](../game/track-mode.md)). Idea:
+  two instances on one machine, one hosting, joined by the other, with the same checklist as G2.
 * **G4. Saves while playing with others.** A suspended expedition can only be saved when playing alone, never in split screen or online
   ([saves-and-characters.md](../game/saves-and-characters.md), line 91). A long co-op session cannot be paused and resumed.
 
@@ -153,7 +154,7 @@ Read in full, no defect found; do not read again unless the code changes.
 
 1. Run `python tools/check.py` with the .NET 8 SDK and a network, and record the real failures of the labs.
 2. Reproduce the shader error: find the shader, read Godot's full message, fix it.
-3. Fix the warning at `DesertSiteBuilder.cs` line 817.
+3. Fix the warning at `DesertSiteBuilder.RoomBoxFromPlan`.
 4. Audit the code, one area at a time, looking only for concrete bugs with file, line and player-visible effect:
    * lifecycle, saves and economy;
    * combat, enemies and magic;

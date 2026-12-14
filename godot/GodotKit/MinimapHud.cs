@@ -85,6 +85,7 @@ namespace GodotKit
         public override void _Ready()
         {
             MouseFilter = MouseFilterEnum.Ignore;
+            ProcessPriority = 1000;   // after whoever updates it this frame
             if (!Corner) return;
             CustomMinimumSize = new Vector2(208f, 208f);
             AnchorLeft = 1f;
@@ -129,7 +130,53 @@ namespace GodotKit
         {
             _playerXZ = new Vector2(worldPos.X, worldPos.Z);
             _playerYaw = yawRad;
+        }
+
+        private int _drawn;
+
+        /// <summary>Drawn again only when it would look different: the paper or a marker moves half a pixel, an arrow turns a degree.</summary>
+        public override void _Process(double delta)
+        {
+            int now = Signature();
+            if (now == _drawn) return;
+            _drawn = now;
             QueueRedraw();
+        }
+
+        private int Signature()
+        {
+            const float Steps = 2f;   // to the half pixel
+            float scale = (Size.X - 16f) / Mathf.Max(1f, WorldRange) * Steps;
+            float texel = (Size.X - 16f) / Mathf.Max(1f, _tileWindowPx) * Steps;
+            var h = new HashCode();
+            h.Add(Size);
+            h.Add(WorldRange);
+            h.Add(Mathf.RoundToInt(_playerXZ.X * scale));
+            h.Add(Mathf.RoundToInt(_playerXZ.Y * scale));
+            h.Add(Mathf.RoundToInt(Mathf.RadToDeg(_playerYaw)));
+            h.Add(_tileTexture);
+            h.Add(Mathf.RoundToInt(_tileSrcOriginPx.X * texel));
+            h.Add(Mathf.RoundToInt(_tileSrcOriginPx.Y * texel));
+            h.Add(_tileWindowPx);
+            h.Add(_tileTexSizePx);
+            h.Add(_paperTint.ToRgba32());
+            h.Add(_islandTexture);
+            h.Add(Mathf.RoundToInt(_islandCenterXZ.X * scale));
+            h.Add(Mathf.RoundToInt(_islandCenterXZ.Y * scale));
+            h.Add(_islandSizeWorld);
+            h.Add(Mathf.RoundToInt(_islandAlpha * 255f));
+            h.Add(_markers.Count);
+            foreach (MapMarker m in _markers)
+            {
+                h.Add(Mathf.RoundToInt(m.WorldXZ.X * scale));
+                h.Add(Mathf.RoundToInt(m.WorldXZ.Y * scale));
+                h.Add(m.Color.ToRgba32());
+                h.Add(m.Radius);
+                h.Add(m.Shape);
+                h.Add(Mathf.RoundToInt(Mathf.RadToDeg(m.AngleRad)));
+                h.Add(m.ClampToEdge);
+            }
+            return h.ToHashCode();
         }
 
         public override void _Draw()
@@ -143,10 +190,10 @@ namespace GodotKit
             // Brass-framed board with 4 corner rivets
             DrawRect(outer, Board);
             DrawRect(new Rect2(4f, 4f, Size.X - 8f, Size.Y - 8f), Brass, filled: false, width: 2f);
-            DrawCircle(new Vector2(4.5f, 4.5f), 3.5f, Brass);
-            DrawCircle(new Vector2(Size.X - 4.5f, 4.5f), 3.5f, Brass);
-            DrawCircle(new Vector2(4.5f, Size.Y - 4.5f), 3.5f, Brass);
-            DrawCircle(new Vector2(Size.X - 4.5f, Size.Y - 4.5f), 3.5f, Brass);
+            this.DrawDisc(new Vector2(4.5f, 4.5f), 3.5f, Brass);
+            this.DrawDisc(new Vector2(Size.X - 4.5f, 4.5f), 3.5f, Brass);
+            this.DrawDisc(new Vector2(4.5f, Size.Y - 4.5f), 3.5f, Brass);
+            this.DrawDisc(new Vector2(Size.X - 4.5f, Size.Y - 4.5f), 3.5f, Brass);
 
             // Paper / streamed topographic tiles
             if (_tileTexture != null)
@@ -180,7 +227,7 @@ namespace GodotKit
 
             // North badge
             Vector2 northPos = new Vector2(center.X, win.Position.Y + 10f);
-            DrawCircle(northPos, 8f, Board);
+            this.DrawDisc(northPos, 8f, Board);
             DrawString(ThemeDB.FallbackFont, northPos + new Vector2(-6f, 4f), "N", HorizontalAlignment.Center, 12f, 11, new Color(0.93f, 0.85f, 0.66f));
 
             // scale bar: 100 m on the open ground, 10 m on a floor plan
@@ -218,20 +265,20 @@ namespace GodotKit
             switch (m.Shape)
             {
                 case MapMarkerShape.BossRing:
-                    DrawCircle(pos, m.Radius + 2.5f, Rim);
-                    DrawCircle(pos, m.Radius, m.Color);
+                    this.DrawDisc(pos, m.Radius + 2.5f, Rim);
+                    this.DrawDisc(pos, m.Radius, m.Color);
                     break;
                 case MapMarkerShape.Diamond:
                 {
                     float r = m.Radius + 2f;
-                    DrawColoredPolygon(new[]
+                    this.DrawSmallPolygon(new[]
                     {
                         pos + new Vector2(0f, -r - 1.5f),
                         pos + new Vector2(r + 1.5f, 0f),
                         pos + new Vector2(0f, r + 1.5f),
                         pos + new Vector2(-r - 1.5f, 0f)
                     }, Rim);
-                    DrawColoredPolygon(new[]
+                    this.DrawSmallPolygon(new[]
                     {
                         pos + new Vector2(0f, -r),
                         pos + new Vector2(r, 0f),
@@ -251,12 +298,12 @@ namespace GodotKit
                     DrawRotatedArrow(pos, m.AngleRad, m.Radius + 2.5f, m.Color, Rim);
                     break;
                 case MapMarkerShape.Companion:
-                    DrawCircle(pos, m.Radius + 2f, Rim);
-                    DrawCircle(pos, m.Radius, m.Color);
+                    this.DrawDisc(pos, m.Radius + 2f, Rim);
+                    this.DrawDisc(pos, m.Radius, m.Color);
                     break;
                 default:
-                    DrawCircle(pos, m.Radius + 1.5f, Rim);
-                    DrawCircle(pos, m.Radius, m.Color);
+                    this.DrawDisc(pos, m.Radius + 1.5f, Rim);
+                    this.DrawDisc(pos, m.Radius, m.Color);
                     break;
             }
         }
@@ -269,13 +316,13 @@ namespace GodotKit
             Vector2 fwd = Heading(yawRad);
             Vector2 right = new Vector2(-fwd.Y, fwd.X);
             float rimScale = size + 2.2f;
-            DrawColoredPolygon(new[]
+            this.DrawSmallPolygon(new[]
             {
                 pos + fwd * rimScale,
                 pos - fwd * (rimScale * 0.6f) + right * (rimScale * 0.6f),
                 pos - fwd * (rimScale * 0.6f) - right * (rimScale * 0.6f)
             }, rim);
-            DrawColoredPolygon(new[]
+            this.DrawSmallPolygon(new[]
             {
                 pos + fwd * size,
                 pos - fwd * (size * 0.6f) + right * (size * 0.6f),

@@ -61,6 +61,8 @@ namespace GodotKit
 
         public Func<int, int, float, ChunkMeshPayload> BuildChunkData { get; set; }
         public Action<int, int> OnChunkVisible { get; set; }
+        /// <summary>A square that was wanted is no longer (out of every viewer's reach): what was put on it can go.</summary>
+        public Action<int, int> OnChunkGone { get; set; }
 
         public int ActiveChunkCount => _active.Count;
         public int PendingChunkCount => _inFlight.Count;
@@ -125,6 +127,7 @@ namespace GodotKit
             _active.Clear();
             _inFlight.Clear();
             while (_completed.TryDequeue(out _)) { }
+            foreach (var (cx, cz) in _wanted) OnChunkGone?.Invoke(cx, cz);
             _wanted.Clear();
             _lastCenter = (int.MinValue, int.MinValue);
         }
@@ -250,6 +253,9 @@ namespace GodotKit
                         Consider(px + dx, pz + dz, 0f, 0f);
             }
 
+            if (OnChunkGone != null)
+                foreach (var (cx, cz) in _wanted)
+                    if (!nextWanted.Contains((cx, cz))) OnChunkGone(cx, cz);
             _wanted = nextWanted;
 
             var toRemove = new List<(int cx, int cz)>();

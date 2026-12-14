@@ -187,10 +187,12 @@ namespace DesertPrototype
         private Node3D _knifeRoot;
         private MeshInstance3D _reticleMesh;
         private OmniLight3D _muzzleLight;
+        private MuzzleFlash _flash;   // the two crossed stars at the weapon's muzzle
 
         private float _adsBlend = 0f;
         private float _sprintBlend;   // 1: the weapon is carried low, running (Unity)
-        /// <summary>A thrown device went off: where, how far it reaches and what it does to a player at its centre.</summary>
+        /// <summary>A thrown device went off: where, how far it reaches and what it does to a player at its centre (0 for a
+        /// mine, which hurts no player; the blast still shakes the view of those near).</summary>
         public Action<Vector3, float, float> OnBlastNearPlayers { get; set; }
         private ulong _loudShotMs;
         /// <summary>A shot not silenced gives its shooter away in the dark for a moment (Unity's NightSight).</summary>
@@ -236,7 +238,17 @@ namespace DesertPrototype
             }
 
             if (Shooter != null)
+            {
                 Shooter.ExternalControlled = true;
+                // what the bullets strike is the world's to say; their sounds and the brass's go out with the others
+                for (Node up = GetParent(); up != null; up = up.GetParent())
+                    if (up is IDesertShotSurfaces world)
+                    {
+                        Shooter.SurfaceAt = world.ShotSurfaceAt;
+                        break;
+                    }
+                Shooter.OnSound = (id, pos, vol, pitch) => OnPlaySound?.Invoke(id, pos, vol, pitch);
+            }
 
             BuildKnifeModel();
         }
@@ -594,6 +606,13 @@ namespace DesertPrototype
             {
                 _muzzleLight.LightColor = new Color(d.flashColor.r, d.flashColor.g, d.flashColor.b);
             }
+
+            // Unity's flash: two crossed stars at the muzzle, held by the view root so that they keep the bore's axes
+            // (the models point down -Z) whatever the axes of the muzzle node; drawn for this player's camera only
+            var muzzleNode = _weaponModel.FindChild("muzzle", true, false) as Node3D;
+            _flash = MuzzleFlash.Create();
+            _flash.Position = muzzleNode != null ? _viewRoot.ToLocal(muzzleNode.GlobalPosition) : new Vector3(0f, 0f, -0.24f);
+            _viewRoot.AddChild(_flash);
             ApplyViewLayers();
         }
 
@@ -980,6 +999,9 @@ namespace DesertPrototype
                 _muzzleLight.Visible = true;
                 _muzzleTimer = 0.055f;
             }
+            // the stars: 13 cm times the weapon's flash, the cross one 0.82-1.15 of that, tinted white towards its colour
+            if (!d.suppressed && _flash != null && IsInstanceValid(_flash))
+                _flash.Fire(0.13f * d.flash, Colors.White.Lerp(new Color(d.flashColor.r, d.flashColor.g, d.flashColor.b), 0.7f), 0.82f, 1.15f);
 
             // View recoil via Production.Weapons
             VehicleBikeRig bike = _riding ? GetBike?.Invoke() : null;
@@ -1359,7 +1381,7 @@ namespace DesertPrototype
                 {
                     if (t.Age >= 2.0f)
                     {
-                        ExplodeDevice(t.Body.GlobalPosition, 5.0f, 420f, 90f, 30f);
+                        ExplodeDevice(t.Body.GlobalPosition, HolyWaterTint, 5.0f, 420f, 90f, 30f);
                         t.Body.QueueFree();
                         _thrown.RemoveAt(i);
                     }
@@ -1378,7 +1400,7 @@ namespace DesertPrototype
                         t.PlayTime += dt;
                         if (t.PlayTime >= 7.0f)
                         {
-                            ExplodeDevice(t.Body.GlobalPosition, 5.0f, 650f, 150f, 30f);
+                            ExplodeDevice(t.Body.GlobalPosition, MusicBoxTint, 5.0f, 650f, 150f, 30f);
                             t.Body.QueueFree();
                             _thrown.RemoveAt(i);
                         }
@@ -1433,19 +1455,23 @@ namespace DesertPrototype
         {
             if (IsInstanceValid(m.Node))
             {
-                ExplodeDevice(m.Node.GlobalPosition, 4.5f, 520f, 110f);
+                ExplodeDevice(m.Node.GlobalPosition, MineTint, 4.5f, 520f, 110f);
                 m.Node.QueueFree();
             }
         }
 
-        private void ExplodeDevice(Vector3 pos, float radius, float centerDmg, float edgeDmg, float selfDmg = 0f)
+        // the colour of each device's flash (Unity's HolyBurst)
+        private static readonly Color HolyWaterTint = new(0.6f, 0.85f, 1f), MusicBoxTint = new(1f, 0.75f, 0.4f), MineTint = new(1f, 0.55f, 0.3f);
+
+        private void ExplodeDevice(Vector3 pos, Color tint, float radius, float centerDmg, float edgeDmg, float selfDmg = 0f)
         {
             OnPlaySound?.Invoke("blast", pos, 1f, 0.95f);
-            Shooter?.SpawnImpactBurst(pos, false);
-            // as in Unity: walls stop a blast; the mine never hurts a player
+            // a flash of the device's colour, sparks, a ring out to the radius, dust and grit
+            if (IsInsideTree()) ImpactFx.Of(this)?.Blast(pos, radius, tint);
+            // as in Unity: walls stop a blast; the mine never hurts a player, but everyone near feels it
             var space = GetWorld3D().DirectSpaceState;
             Vector3 from = pos + Vector3.Up * 0.3f;
-            if (selfDmg > 0f) OnBlastNearPlayers?.Invoke(from, radius, selfDmg);
+            OnBlastNearPlayers?.Invoke(from, radius, selfDmg);
 
             if (GetEnemies == null) return;
             foreach (EnemyRig e in GetEnemies())

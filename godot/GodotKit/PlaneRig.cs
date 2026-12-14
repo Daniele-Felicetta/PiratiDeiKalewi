@@ -443,10 +443,11 @@ namespace GodotKit
             if (input.CameraTogglePressed)
                 SetRiderCamera(!IsThirdPerson);
 
-            if (input.LookDelta.LengthSquared() > 0f)
+            Vector2 look = input.Look(dt);
+            if (look.LengthSquared() > 0f)
             {
-                _headYaw = Mathf.Clamp(_headYaw + input.LookDelta.X, -1.6f, 1.6f);
-                _headPitch = Mathf.Clamp(_headPitch + input.LookDelta.Y, -0.8f, 0.8f);
+                _headYaw = Mathf.Clamp(_headYaw + look.X, -1.6f, 1.6f);
+                _headPitch = Mathf.Clamp(_headPitch + look.Y, -0.8f, 0.8f);
             }
 
             float throttle = Mathf.Clamp(input.Move.Y, -1f, 1f);

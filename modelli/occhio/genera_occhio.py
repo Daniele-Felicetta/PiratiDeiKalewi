@@ -14,6 +14,10 @@ import bpy, bmesh, math, os, sys, random
 from mathutils import Vector, Matrix, Quaternion, noise
 from math import sin, cos, pi, radians, sqrt, atan2, acos
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # modelli/: the shared helpers
+from blender_scene import reset, link, select_only, look_at, add_camera, add_area  # noqa: E402,F401
+from blender_tentacles import catmull, resample, radius_at, chain_weights  # noqa: E402,F401
+
 DIR = os.path.dirname(os.path.abspath(__file__))
 TEX = os.path.normpath(os.path.join(DIR, "..", "..", "godot", "DesertPrototype", "assets", "Textures", "Occhio"))
 BLEND = os.path.join(DIR, 'occhio.blend')
@@ -55,25 +59,6 @@ def smoothstep(e0, e1, x):
 
 
 # ----------------------------------------------------------------------------- utilita'
-def reset():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    sc.unit_settings.system = 'METRIC'
-    return sc
-
-
-def link(ob, coll_name=None):
-    sc = bpy.context.scene
-    coll = sc.collection
-    if coll_name:
-        coll = bpy.data.collections.get(coll_name)
-        if coll is None:
-            coll = bpy.data.collections.new(coll_name)
-            sc.collection.children.link(coll)
-    coll.objects.link(ob)
-    return ob
-
-
 def orient(bm, ref):
     """Rigira tutte le facce se, in media, guardano verso l'interno rispetto al vettore di riferimento ref(faccia)."""
     tot = 0.0
@@ -106,14 +91,6 @@ def bm_obj(bm, name, coll=None, smooth=True, radial=None, closed=True):
 def save_blend(path):
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=path)
-
-
-def select_only(obs, active=None):
-    for o in bpy.context.view_layer.objects:
-        o.select_set(False)
-    for o in obs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = active or obs[0]
 
 
 # ----------------------------------------------------------------------------- globo
@@ -271,45 +248,6 @@ def eyelid(upper, name):
 
 
 # ----------------------------------------------------------------------------- tubi: nervo e tentacoli
-def catmull(pts, n):
-    pts = [Vector(p) for p in pts]
-    ext = [pts[0] * 2 - pts[1]] + pts + [pts[-1] * 2 - pts[-2]]
-    out = []
-    segs = len(pts) - 1
-    for i in range(n + 1):
-        u = i / n * segs
-        j = min(int(u), segs - 1)
-        t = u - j
-        p0, p1, p2, p3 = ext[j], ext[j + 1], ext[j + 2], ext[j + 3]
-        out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    return out
-
-
-def resample(curve, n):
-    """Punti equidistanti (per lunghezza d'arco) lungo una poligonale."""
-    ls = [0.0]
-    for a, b in zip(curve, curve[1:]):
-        ls.append(ls[-1] + (b - a).length)
-    tot = ls[-1]
-    out, j = [], 0
-    for i in range(n + 1):
-        d = tot * i / n
-        while j < len(curve) - 2 and ls[j + 1] < d:
-            j += 1
-        seg = ls[j + 1] - ls[j]
-        t = 0 if seg < 1e-9 else (d - ls[j]) / seg
-        out.append(curve[j] + (curve[j + 1] - curve[j]) * t)
-    return out, tot
-
-
-def radius_at(radii, q):
-    q = min(max(q, 0.0), 1.0) * (len(radii) - 1)
-    j = min(int(q), len(radii) - 2)
-    t = q - j
-    t = t * t * (3 - 2 * t)
-    return radii[j] * (1 - t) + radii[j + 1] * t
-
-
 def tube(name, ctrl, radii, segs=12, rings=56, seed=0.0, wob=0.07):
     curve, total = resample(catmull(ctrl, 160), rings)
     bm = bmesh.new()
@@ -402,26 +340,6 @@ class Rig:
             par = nm
         self.chains[prefix] = (names, [Vector(p) for p in joints])
         return names
-
-
-def chain_weights(joints, names, p):
-    """Peso di un punto lungo una catena: mescola le due ossa piu' vicine in base alla posizione sull'asse."""
-    best, bj, bt = 1e9, 0, 0.0
-    for j in range(len(joints) - 1):
-        a, b = joints[j], joints[j + 1]
-        ab = b - a
-        t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
-        d = (p - (a + ab * t)).length
-        if d < best:
-            best, bj, bt = d, j, t
-    c = bj + bt - 0.5
-    j0 = int(math.floor(c))
-    f = c - j0
-    w = {}
-    for jj, ww in ((j0, 1 - f), (j0 + 1, f)):
-        jj = min(max(jj, 0), len(names) - 1)
-        w[names[jj]] = w.get(names[jj], 0.0) + ww
-    return w
 
 
 def set_weights(ob, fn):
@@ -636,33 +554,6 @@ def setup_cycles(samples=64, res=(960, 720)):
     sc.render.image_settings.file_format = 'PNG'
     sc.view_settings.view_transform = 'AgX'
     sc.view_settings.look = 'AgX - Medium High Contrast'
-
-
-def look_at(ob, target):
-    d = Vector(target) - ob.location
-    ob.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
-
-
-def add_camera(loc, target, lens=50):
-    cam = bpy.data.objects.get('camera')
-    if cam is None:
-        cam = bpy.data.objects.new('camera', bpy.data.cameras.new('camera'))
-        link(cam, 'scena')
-    cam.location = loc
-    cam.data.lens = lens
-    look_at(cam, target)
-    bpy.context.scene.camera = cam
-    return cam
-
-
-def add_area(name, loc, target, power, size, color=(1, 1, 1)):
-    l = bpy.data.lights.new(name, 'AREA')
-    l.energy, l.size, l.color = power, size, color
-    ob = bpy.data.objects.new(name, l)
-    ob.location = loc
-    look_at(ob, target)
-    link(ob, 'scena')
-    return ob
 
 
 def pose_bone(arm, name, angle_deg):

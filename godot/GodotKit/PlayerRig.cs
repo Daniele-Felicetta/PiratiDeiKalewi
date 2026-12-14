@@ -490,13 +490,14 @@ namespace GodotKit
                 input.CrouchHeld = input.CrouchPressed = false;
             }
 
-            // Apply seat-scoped look delta
-            if (input.LookDelta.LengthSquared() > 0f)
+            // Apply seat-scoped look: the mouse's delta, the stick's rate over this frame
+            Vector2 look = input.Look(dt);
+            if (look.LengthSquared() > 0f)
             {
                 // a narrower view turns slower, so aiming (and a scope above all) stays controllable
                 float fine = _camera != null ? Mathf.Min(1f, Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f) / Mathf.Tan(Mathf.DegToRad(BaseFovDeg) * 0.5f)) : 1f;
-                RotateY(input.LookDelta.X * fine);
-                _pitch = Mathf.Clamp(_pitch + input.LookDelta.Y * fine, -1.35f, 1.35f);
+                RotateY(look.X * fine);
+                _pitch = Mathf.Clamp(_pitch + look.Y * fine, -1.35f, 1.35f);
             }
 
             bool grapplePressed = (_altGrappleEdge || input.GrapplePressed) && !Downed;   // Alt, or R3 held on a pad

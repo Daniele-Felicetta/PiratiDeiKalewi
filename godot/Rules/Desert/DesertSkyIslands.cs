@@ -7,8 +7,9 @@ namespace PryingEyes.Deserto
     /// smaller cousins of the player's own island, with the rock of <see cref="DesertIslandGen"/> shrunk, and they do not
     /// move: each is anchored where the world's seed puts it, high enough over what stands on the sand, off the way the
     /// player's island sails, with a rope down to the sand, a crew that keeps it and things to carry away.
-    /// A position on an island is in its own frame: metres from its middle, x and z as the world's.</summary>
-    public static class DesertSkyIslands
+    /// A position on an island is in its own frame: metres from its middle, x and z as the world's. The air round them (the
+    /// columns that lift a wingsuit, the lines strung between them) is in DesertSkyIslands.Air.cs.</summary>
+    public static partial class DesertSkyIslands
     {
         public enum Kind { Wreck, Lighthouse, Skull, Palms, Coral, Mushrooms }
 
@@ -212,8 +213,9 @@ namespace PryingEyes.Deserto
         /// <summary>Where the weapon chest stands: before the landmark, to one side.</summary>
         public static void Chest(Isle i, out float lx, out float lz) => At(i, -0.26f, i.HalfX * 0.34f, out lx, out lz);
 
-        /// <summary>The trees of a growth (and none elsewhere): near the rim, leaving the way from the rope open.</summary>
-        public static List<(float x, float z)> Trees(Isle i)
+        /// <summary>The trees of a growth (and none elsewhere): near the rim, leaving the way from the rope open, and the masts
+        /// and posts of the island's <paramref name="lines"/> if they are given.</summary>
+        public static List<(float x, float z)> Trees(Isle i, Line[] lines = null)
         {
             var trees = new List<(float, float)>();
             if (i.kind != Kind.Palms && i.kind != Kind.Coral && i.kind != Kind.Mushrooms) return trees;
@@ -231,7 +233,7 @@ namespace PryingEyes.Deserto
                     if (Inside(i, cx * mid, cz * mid) >= inset) lo = mid; else hi = mid;
                 }
                 float x = cx * lo, z = cz * lo;
-                if (Dist(x, z, landX, landZ) < 6.5f || Dist(x, z, chestX, chestZ) < 3.5f) continue;
+                if (Dist(x, z, landX, landZ) < 6.5f || Dist(x, z, chestX, chestZ) < 3.5f || NearAnchor(i, lines, x, z, 4.5f)) continue;
                 if (trees.Exists(t => Dist(x, z, t.Item1, t.Item2) < 3.2f)) continue;
                 trees.Add((x, z));
             }

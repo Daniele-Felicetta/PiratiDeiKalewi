@@ -708,7 +708,7 @@ namespace DesertPrototype
             if (forward.LengthSquared() > 1e-4f)
             {
                 Basis targetRot = Basis.LookingAt(forward, Vector3.Up);
-                f.Orientation = dt > 0f ? f.Orientation.Slerp(targetRot, blend) : targetRot;
+                f.Orientation = dt > 0f ? f.Orientation.Orthonormalized().Slerp(targetRot, blend) : targetRot;   // kept true: a debug build refuses a drifted basis
             }
 
             f.Body.Position = f.Position;

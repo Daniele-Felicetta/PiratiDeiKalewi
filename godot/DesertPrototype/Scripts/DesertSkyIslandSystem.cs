@@ -18,7 +18,7 @@ namespace DesertPrototype
         // everybody is farther than Gone or deeper than GoneBelow
         private const float Near = 150f, Gone = 230f, UpFrom = 60f, GoneBelow = 90f;
         // what is remembered about an island (DesertMode.Taken): see Memory
-        private const int TakenSlot = 0, CaptainSlot = 1, ChestSlot = 2, HoldSlot = 10;
+        private const int TakenSlot = 0, CaptainSlot = 1, ChestSlot = 2, HoldSlot = 10, CrewSlot = 20, GunnerSlot = 40;
 
         public DesertEnemyDirector Enemies { get; set; }
         public IDesertWorldServices WorldServices { get; set; }
@@ -38,10 +38,15 @@ namespace DesertPrototype
         public static long Memory(Isle plan, int slot) => -((plan.index + 1) * 1000L + slot);
         private static (long, int) Unit(Isle plan) => (long.MinValue + plan.index, 0);
         public static bool IsTaken(Isle plan) => DesertMode.Taken.Contains(Memory(plan, TakenSlot));
+        /// <summary>The mark of an island's n-th gunner, once fallen.</summary>
+        public static long GunnerMemory(Isle plan, int n) => Memory(plan, GunnerSlot + n);
 
         public void Build(int seed, int growth, Material rock)
         {
-            foreach (Isle plan in DesertSkyIslands.Place(seed, growth))
+            Isle[] plans = DesertSkyIslands.Place(seed, growth);
+            _thermals = DesertSkyIslands.Thermals(plans);
+            _linePlans = DesertSkyIslands.Lines(plans);
+            foreach (Isle plan in plans)
             {
                 var isle = new SkyIsle { Name = $"SkyIsle{plan.kind}", Plan = plan, Position = new Vector3(plan.x, plan.floor, plan.z) };
                 AddChild(isle);
@@ -49,18 +54,22 @@ namespace DesertPrototype
                 _isles.Add(isle);
                 _lines.Add(isle);
             }
+            BuildAir();
         }
 
         public void Tick(float dt, float night)
         {
-            Camera3D eye = GetViewport()?.GetCamera3D();
-            foreach (SkyIsle isle in _isles) isle.Animate(dt, night, eye);
+            foreach (SkyIsle isle in _isles) isle.Animate(dt, night);
+            TickAir(dt);
             if (Enemies == null) return;
+            TickGuns(dt);
             Announce(dt);
             _look -= dt;
             if (_look > 0f) return;
             _look = 0.25f;
             foreach (SkyIsle isle in _isles) Keep(isle);
+            AimGuns();
+            LookAtAir();
         }
 
         /// <summary>Once a run, a little after it begins, the captain is told that there is more in the sky than their own
@@ -75,7 +84,7 @@ namespace DesertPrototype
             {
                 string way = DesertHudController.SectorDirection(who.Position(), wreck.x, wreck.z);
                 OnBanner?.Invoke(who.Seat, "ALTRE ISOLE IN CIELO",
-                    $"Sulla carta sono i rombi azzurri. Il relitto, a {way}, si raggiunge con la tuta alare.");
+                    $"Sulla carta sono i rombi azzurri; il relitto è a {way}. Accanto a ognuna sale un mulinello di sabbia: in tuta alare ti porta fino al ponte.");
             }
         }
 
@@ -83,12 +92,16 @@ namespace DesertPrototype
         public void Unman()
         {
             foreach (SkyIsle isle in _isles) isle.Manned = false;
+            StandDown();
         }
 
         /// <summary>A new run: nothing is taken yet, the chests are shut.</summary>
         public void Reset()
         {
             _announceIn = AnnounceAfter;
+            _toldOfAir.Clear();
+            _toldOfGuns.Clear();
+            StandDown();
             foreach (SkyIsle isle in _isles)
             {
                 if (isle.Manned) Enemies?.Withdraw(Unit(isle.Plan));
@@ -120,6 +133,7 @@ namespace DesertPrototype
             {
                 Enemies.Withdraw(Unit(plan));
                 isle.Manned = false;
+                foreach (SkyGun gun in isle.Cannons) gun.Quench();
             }
             else if (!IsTaken(plan))
             {
@@ -137,22 +151,49 @@ namespace DesertPrototype
             isle.Left = 0;
             if (!IsTaken(plan))
             {
-                var min = new Vector2(origin.X - plan.HalfX + 2f, origin.Z - plan.HalfZ + 2f);
-                var max = new Vector2(origin.X + plan.HalfX - 2f, origin.Z + plan.HalfZ - 2f);
                 var ground = new Rect2(origin.X - plan.HalfX, origin.Z - plan.HalfZ, plan.HalfX * 2f, plan.HalfZ * 2f);
-                var crew = new List<SiteGuard>();
-                foreach (DesertSkyIslands.Hand hand in DesertSkyIslands.Crew(plan))
+                // while nobody is about each wanders round its spot, never off the deck; a gunner stays by his gun
+                (Vector2 min, Vector2 max) Beat(DesertSkyIslands.Hand hand, float most)
                 {
+                    DesertSkyIslands.Beat(plan, hand.x, hand.z, most, out float x0, out float z0, out float x1, out float z1);
+                    return (new Vector2(origin.X + x0, origin.Z + z0), new Vector2(origin.X + x1, origin.Z + z1));
+                }
+                // each hand is remembered: one that has fallen does not come back with the others
+                var crew = new List<SiteGuard>();
+                DesertSkyIslands.Hand[] hands = DesertSkyIslands.Crew(plan);
+                for (int n = 0; n < hands.Length; n++)
+                {
+                    DesertSkyIslands.Hand hand = hands[n];
                     bool captain = hand.title != null;
-                    if (captain && DesertMode.BossesDown.Contains(Memory(plan, CaptainSlot))) continue;
+                    long memory = Memory(plan, captain ? CaptainSlot : CrewSlot + n);
+                    if (captain ? DesertMode.BossesDown.Contains(memory) : DesertMode.Taken.Contains(memory)) continue;
+                    var (min, max) = Beat(hand, DesertSkyIslands.CrewBeat);
                     crew.Add(new SiteGuard(hand.kind, origin + new Vector3(hand.x, 0.1f, hand.z), min, max, ground, hand.health, 1f,
-                        hand.title, Memory: captain ? Memory(plan, CaptainSlot) : 0, LordHealth: captain ? 900f : 0f));
+                        hand.title, Memory: memory, LordHealth: captain ? 900f : 0f));
+                }
+                DesertSkyIslands.Hand[] gunners = DesertSkyIslands.Gunners(plan, isle.GunPlans);
+                for (int n = 0; n < gunners.Length; n++)
+                {
+                    long memory = Memory(plan, GunnerSlot + n);
+                    if (DesertMode.Taken.Contains(memory)) continue;
+                    // a gunner does not leave his gun: he shoots from where he stands
+                    var (min, max) = Beat(gunners[n], DesertSkyIslands.GunnerBeat);
+                    crew.Add(new SiteGuard(gunners[n].kind, origin + new Vector3(gunners[n].x, 0.1f, gunners[n].z), min, max, ground,
+                        gunners[n].health, 0f, Memory: memory));
                 }
                 isle.Left = crew.Count;
                 Enemies.Garrison(Unit(plan), crew);
             }
 
-            // what lies about stays until it is carried off
+            if (IsTaken(plan)) Unload(isle);
+        }
+
+        /// <summary>What lies about a taken island, until it is carried off to the stores (while the crew holds it, it is
+        /// theirs).</summary>
+        private void Unload(SkyIsle isle)
+        {
+            Isle plan = isle.Plan;
+            Vector3 origin = isle.GlobalPosition;
             DesertSkyIslands.Chest(plan, out float chestX, out float chestZ);
             var hold = DesertSkyIslands.Hold(plan.kind);
             for (int i = 0; i < hold.Length; i++)
@@ -181,15 +222,19 @@ namespace DesertPrototype
             DesertMode.Taken.Add(Memory(plan, TakenSlot));
             int coins = DesertSkyIslands.Coins(plan.kind);
             WorldServices?.DepositOboli(coins);
+            Unload(isle);
             foreach (DesertTarget who in Enemies.Party)
                 if (who.Position().DistanceTo(isle.GlobalPosition) < 90f)
-                    OnBanner?.Invoke(who.Seat, $"{plan.name.ToUpperInvariant()} È TUA", $"La ciurma non c'è più: {coins} dobloni nella stiva.");
+                    OnBanner?.Invoke(who.Seat, $"{plan.name.ToUpperInvariant()} È TUA",
+                        $"La ciurma non c'è più: {coins} dobloni nella stiva. Lo scrigno e il carico ora sono tuoi.");
         }
 
         private void Greet(SkyIsle isle, int seat)
         {
             Isle plan = isle.Plan;
             string line = IsTaken(plan) ? "È già tua."
+                : plan.kind == Kind.Skull && DesertMode.BossesDown.Contains(Memory(plan, CaptainSlot))
+                    ? "Il capitano è già caduto: restano i suoi. Falli fuori e l'isola è tua."
                 : plan.kind == Kind.Skull ? "Il capitano è in casa. Fa' fuori lui e i suoi, e l'isola è tua."
                 : "Ha la sua ciurma. Falli fuori tutti e l'isola è tua.";
             OnBanner?.Invoke(seat, plan.name.ToUpperInvariant(), line);
@@ -214,19 +259,6 @@ namespace DesertPrototype
             return $"{isle.Plan.name}: {crew}  ·  {way}";
         }
 
-        /// <summary>The rope an eye is on within reach, with what the key would do with it.</summary>
-        public SkyIsle RopeAt(Vector3 eye, Vector3 look, out string prompt)
-        {
-            prompt = null;
-            foreach (SkyIsle isle in _isles)
-                if (isle.TryAimRope(eye, look, DesertIsland.GrabReach, out _, out _))
-                {
-                    prompt = isle.IsOnDeck(eye) ? "AGGANCIATI ALLA CORDA E SCENDI" : $"AGGANCIATI ALLA CORDA E SALI: {isle.Plan.name.ToUpperInvariant()}";
-                    return isle;
-                }
-            return null;
-        }
-
         /// <summary>One of the islands, with its rope.</summary>
         public sealed partial class SkyIsle : Node3D, IRopeHost
         {
@@ -240,11 +272,12 @@ namespace DesertPrototype
             public Node3D Chest;
 
             private readonly List<MeshInstance3D> _rope = new(Segments);
-            private readonly List<(OmniLight3D light, float day, float night)> _lamps = new();
+            private readonly List<(OmniLight3D light, float day, float night, float flicker)> _lamps = new();
             private Node3D _beam;
             private float _clock;
 
-            public void Lamp(Vector3 at, Color colour, float range, float day, float night)
+            /// <summary>A light of the island, brighter at night; a fire's flickers by as much as 'flicker' of it.</summary>
+            public void Lamp(Vector3 at, Color colour, float range, float day, float night, float flicker = 0f)
             {
                 var light = new OmniLight3D
                 {
@@ -252,7 +285,7 @@ namespace DesertPrototype
                     DistanceFadeEnabled = true, DistanceFadeBegin = 240f, DistanceFadeLength = 80f
                 };
                 AddChild(light);
-                _lamps.Add((light, day, night));
+                _lamps.Add((light, day, night, flicker));
             }
 
             public void Beam(Node3D beam) => _beam = beam;
@@ -262,35 +295,35 @@ namespace DesertPrototype
                 var mesh = new CylinderMesh { TopRadius = 0.06f, BottomRadius = 0.06f, Height = 1f, RadialSegments = 8, Rings = 0 };
                 for (int i = 0; i < Segments; i++)
                 {
-                    var seg = new MeshInstance3D { Mesh = mesh, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                    // widened by its look with the distance of each view's eye (LineLook): the box must hold the widest
+                    var seg = new MeshInstance3D
+                    {
+                        Mesh = mesh, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                        CustomAabb = new Aabb(new Vector3(-0.6f, -0.5f, -0.6f), new Vector3(1.2f, 1f, 1.2f))
+                    };
                     AddChild(seg);
                     _rope.Add(seg);
                 }
             }
 
-            public void Animate(float dt, float night, Camera3D eye)
+            public void Animate(float dt, float night)
             {
                 _clock += Mathf.Min(dt, 0.1f);
-                foreach (var (light, day, dark) in _lamps) light.LightEnergy = Mathf.Lerp(day, dark, night);
+                for (int i = 0; i < _lamps.Count; i++)
+                {
+                    var (light, day, dark, flicker) = _lamps[i];
+                    float shake = flicker <= 0f ? 0f
+                        : flicker * (0.55f * Mathf.Sin(_clock * 9.7f + i) * Mathf.Sin(_clock * 3.1f + i * 2f) + 0.45f * Mathf.Sin(_clock * 23.3f + i * 3f));
+                    light.LightEnergy = Mathf.Lerp(day, dark, night) * (1f + shake);
+                }
                 if (_beam != null)
                 {
                     _beam.Visible = night > 0.2f;
                     _beam.RotateY(dt * 0.55f);
                 }
-                if (eye == null) return;
                 float top = RopeLength;
                 for (int i = 0; i < _rope.Count; i++)
-                {
-                    Vector3 a = RopePointAt(top * i / Segments), b = RopePointAt(top * (i + 1) / Segments);
-                    float length = Mathf.Max(0.001f, a.DistanceTo(b));
-                    Vector3 mid = (a + b) * 0.5f, dir = (b - a) / length, axis = Vector3.Up.Cross(dir);
-                    // thicker the farther it is, or from the sand it would not be there at all
-                    float width = Mathf.Clamp(eye.GlobalPosition.DistanceTo(mid) * 0.0032f, 0.05f, 1.1f);
-                    Basis turn = axis.LengthSquared() > 1e-6f
-                        ? new Basis(axis.Normalized(), Mathf.Acos(Mathf.Clamp(Vector3.Up.Dot(dir), -1f, 1f)))
-                        : Basis.Identity;
-                    _rope[i].GlobalTransform = new Transform3D(turn * Basis.FromScale(new Vector3(width / 0.12f, length, width / 0.12f)), mid);
-                }
+                    _rope[i].GlobalTransform = SkyLine.Piece(RopePointAt(top * i / Segments), RopePointAt(top * (i + 1) / Segments));
             }
 
             public Vector3 WorldOf(Vector3 local) => GlobalPosition + local;
@@ -349,12 +382,6 @@ namespace DesertPrototype
                 return (to - dir * ahead).Length() <= Mathf.Max(0.55f, to.Length() * 0.028f);
             }
 
-            /// <summary>Takes hold of the rope, if the player is looking at it.</summary>
-            public void Climb(PlayerRig player)
-            {
-                if (TryAimRope(player.GlobalPosition + Vector3.Up * 1.4f, -player.GlobalTransform.Basis.Z, DesertIsland.GrabReach + 1.5f, out float depth, out _))
-                    player.BeginRopeClimb(this, depth);
-            }
         }
     }
 }

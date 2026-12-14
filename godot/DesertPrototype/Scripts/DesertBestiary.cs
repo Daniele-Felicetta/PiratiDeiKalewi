@@ -25,6 +25,12 @@ namespace DesertPrototype
         public float BodyRadius, BodyHeight, HeadRadius;
         public Vector3 HeadAt;
         public Color Glow = new(0.95f, 0.35f, 0.18f);
+        /// <summary>What a bullet throws out of it.</summary>
+        public EnemyImpact Impact = EnemyImpact.Blood;
+        /// <summary>Its voice, heard as it wakes and as it dies (a sound's name; null: none).</summary>
+        public string Cry;
+        /// <summary>The sound of its body breaking as it dies (a sound's name; null: none).</summary>
+        public string Breaks;
 
         public float Speed(float roll) => Mathf.Lerp(SpeedMin, SpeedMax, roll);
     }
@@ -73,6 +79,7 @@ namespace DesertPrototype
                 s.HeadAt = new Vector3(0f, 0.96f, -0.41f);   // the keyhole on its front (the body faces -Z)
                 s.HeadRadius = 0.16f;
                 s.Glow = new Color(1f, 0.62f, 0.22f);
+                s.Impact = EnemyImpact.Sparks;   // iron
             }),
             "Primario" => With(Heavy(360f, 1.0f, 1.2f), s =>
             {
@@ -90,7 +97,21 @@ namespace DesertPrototype
                 s.Glow = new Color(1.00f, 0.32f, 0.16f);
             }),
 
-            "Occhio" => Flyer(80f, 2.5f, 3.3f, 8f, 4f, 1.8f),
+            "Occhio" => PryingEyes.Edition.Pirate
+                ? With(Flyer(80f, 2.5f, 3.3f, 8f, 4f, 1.8f), s =>
+                {
+                    // Pirati dei Kalewi: the frigatebird, the man-o'-war bird, flies in place of the eye
+                    s.Model = "";
+                    s.Build = DesertCreatureModels.Frigate;
+                    s.BodyRadius = 0.34f;
+                    s.BodyHeight = 0.8f;
+                    s.HeadAt = new Vector3(0f, 0.55f, -0.4f);   // the head, in front (the body faces -Z)
+                    s.HeadRadius = 0.12f;
+                    s.Impact = EnemyImpact.Feathers;
+                    s.Cry = "rattle";   // it drums its red pouch
+                    s.Glow = new Color(1f, 0.32f, 0.2f);
+                })
+                : Flyer(80f, 2.5f, 3.3f, 8f, 4f, 1.8f),
             "Veglia" => With(Flyer(60f, 3.5f, 3.5f, 8f, 4f, 1.5f), s =>
             {
                 s.Model = "";
@@ -98,12 +119,15 @@ namespace DesertPrototype
                 s.HeadAt = new Vector3(0f, 0.475f, -0.123f);   // the iris
                 s.HeadRadius = 0.16f;
                 s.Glow = new Color(1.00f, 0.64f, 0.24f);
+                s.Impact = EnemyImpact.Sparks;   // a lantern
+                if (PryingEyes.Edition.Pirate) s.Breaks = "impact_glass";
             }),
             "Medusa" => With(Flyer(140f, 1.9f, 1.9f, 15f, 4f, 2.6f), s =>
             {
                 s.Model = "res://assets/Models/Medusa/medusa.fbx";
                 s.Scale = 1.08f;
                 s.Glow = new Color(0.28f, 0.92f, 0.78f);
+                s.Impact = EnemyImpact.Ichor;
             }),
             "Sentinella" => With(Flyer(185f, 2.45f, 2.45f, 0f, 0f, 3.5f), s =>
             {
@@ -118,6 +142,8 @@ namespace DesertPrototype
                 s.HeadAt = new Vector3(0f, 0.49f, -0.36f);   // the lit eye
                 s.HeadRadius = 0.14f;
                 s.Glow = new Color(1.00f, 0.57f, 0.17f);
+                s.Impact = EnemyImpact.Sparks;   // brass
+                s.Breaks = "impact_metal";
             }),
 
             "Flagellante" => new Species
@@ -133,7 +159,9 @@ namespace DesertPrototype
             "Statua" => new Species
             {
                 Health = 720f, SpeedMin = 5.2f, SpeedMax = 5.2f, Scale = 1.08f, Behavior = EnemyBehaviorKind.Statue,
-                Damage = 38f, Cooldown = 1.5f, Resist = 0.40f, MeleeResist = 0.15f, Glow = new Color(0.9f, 0.85f, 0.75f)
+                Damage = 38f, Cooldown = 1.5f, Resist = 0.40f, MeleeResist = 0.15f, Glow = new Color(0.9f, 0.85f, 0.75f),
+                Impact = EnemyImpact.Splinters,   // a figurehead's carved wood
+                Breaks = PryingEyes.Edition.Pirate ? "impact_wood" : "impact_stone"
             },
             "Maschera" => new Species
             {

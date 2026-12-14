@@ -5,9 +5,10 @@ namespace PryingEyes
 {
     /// <summary>What the picture gives up when two to four players share one screen (GameSettings.More.cs, LightPool, Enemy.Budget.cs and
     /// DesertScatter apply it). The world is drawn once for each view, shadows included, so the cost grows with the number of players, while
-    /// each view is smaller. Only what the frame probe (-perfsplit) found worth it is given up, all of it shadows: smaller shadow maps, nearer
-    /// shadows and simpler models made no difference, and the resolution is left alone (all the views together have the pixels of one). With
-    /// one player, or with the setting off, everything is as before.</summary>
+    /// each view is smaller. Only what the frame probe (-perfsplit) found worth it is given up, all of it shadows: smaller shadow maps and
+    /// simpler models made no difference, and the resolution is left alone (all the views together have the pixels of one). Nearer sun
+    /// shadows made none in Unity and do in Godot, which culls and draws the casters again for each view's cascades. With one player, or
+    /// with the setting off, everything is as before.</summary>
     public static class SplitLook
     {
         /// <summary>Is the picture lightened? Only when it is shared and the player wants it.</summary>
@@ -15,6 +16,10 @@ namespace PryingEyes
 
         /// <summary>Cascades of the sun's (and the moon's) shadow: each one draws the casters again.</summary>
         public static int Cascades(int alone, bool light) => light ? Math.Min(alone, 2) : alone;
+
+        /// <summary>How far the sun's shadows reach, as a share of the full picture's reach. The far ones are a few pixels in a quarter of
+        /// the screen, and the two cascades left come sharper nearer; Godot's probe found less no cheaper.</summary>
+        public static float ShadowReach(bool light) => light ? 0.6f : 1f;
 
         /// <summary>Do the simpler copies of what the desert scatters about (rocks, plants, columns), drawn beyond 70 m, cast a shadow?</summary>
         public static bool FarSceneryShadows(bool light) => !light;

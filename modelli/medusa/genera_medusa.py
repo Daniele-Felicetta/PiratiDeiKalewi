@@ -5,11 +5,11 @@ Medusa volante (rifacimento 2026-11-17): generatore procedurale per Blender 4.5,
 Uso (dalla cartella del file):
   blender -b -P genera_medusa.py -- build            geometria, scheletro, pesi, materiali -> medusa.blend (+ holes.json)
   blender -b -P genera_medusa.py -- render [vista..] anteprime Cycles -> render/
-  blender -b -P genera_medusa.py -- export           FBX per Unity -> export/medusa.fbx
+  blender -b -P genera_medusa.py -- export           FBX -> export/medusa.fbx (il gioco: godot/DesertPrototype/assets/Models/Medusa/)
 Le texture vengono da genera_medusa_tex.py (cartella godot/DesertPrototype/assets/Textures/Medusa).
 
 Assi: Z in alto, il davanti (la bocca guarda in giu', la fronte in avanti) e' +Y, la destra +X. Unita': metri.
-L'animazione la fa Unity a codice (Scripts/JellyRig.cs): qui ci sono solo mesh, ossa e pesi.
+L'animazione la fa il gioco a codice (godot/DesertPrototype/Scripts/DesertJellyRig.cs): qui ci sono solo mesh, ossa e pesi.
 Pezzi (un oggetto per materiale, tutti pesati sulle stesse ossa): m_gel (campana), m_interno (sottoombrello), m_carne
 (costole, collo, labbra, braccia orali, tentacoli), m_velo (frange e drappi a merletto), m_denti, m_luce (organi e noduli).
 """
@@ -17,6 +17,8 @@ import sys, os, json
 DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 from medusa_lib import *
+
+from blender_scene import look_at, add_camera, add_area  # noqa: E402,F401
 
 TEX = os.path.normpath(os.path.join(DIR, "..", "..", "godot", "DesertPrototype", "assets", "Textures", "Medusa"))
 BLEND = os.path.join(DIR, 'medusa.blend')
@@ -737,33 +739,6 @@ def setup_cycles(samples=64, res=(960, 720)):
     sc.render.image_settings.file_format = 'PNG'
     sc.view_settings.view_transform = 'AgX'
     sc.view_settings.look = 'AgX - Medium High Contrast'
-
-
-def look_at(ob, target):
-    d = Vector(target) - ob.location
-    ob.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
-
-
-def add_camera(loc, target, lens=50):
-    cam = bpy.data.objects.get('camera')
-    if cam is None:
-        cam = bpy.data.objects.new('camera', bpy.data.cameras.new('camera'))
-        link(cam, 'scena')
-    cam.location = loc
-    cam.data.lens = lens
-    look_at(cam, target)
-    bpy.context.scene.camera = cam
-    return cam
-
-
-def add_area(name, loc, target, power, size, color=(1, 1, 1)):
-    l = bpy.data.lights.new(name, 'AREA')
-    l.energy, l.size, l.color = power, size, color
-    ob = bpy.data.objects.new(name, l)
-    ob.location = loc
-    look_at(ob, target)
-    link(ob, 'scena')
-    return ob
 
 
 def pose_axis(arm, name, world_axis, deg):

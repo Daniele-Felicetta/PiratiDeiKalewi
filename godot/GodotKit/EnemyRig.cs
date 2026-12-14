@@ -18,6 +18,17 @@ namespace GodotKit
         Marksman = 8
     }
 
+    /// <summary>What a bullet throws out of a creature it strikes (drawn by HitscanShooter through ImpactFx): blood, wood
+    /// splinters, brass sparks, teal jelly, black feathers.</summary>
+    public enum EnemyImpact
+    {
+        Blood = 0,
+        Splinters = 1,
+        Sparks = 2,
+        Ichor = 3,
+        Feathers = 4
+    }
+
     /// <summary>
     /// Reusable 3D enemy CharacterBody3D with head/body hitboxes, NavigationAgent3D pathfinding,
     /// dormant/wake/leash states, telegraphed blows (a step into the swing, a flyer's committed lunge),
@@ -39,6 +50,8 @@ namespace GodotKit
         public string EnemyId { get; set; } = "";
         public string ArchetypeName { get; set; } = "Enemy";
         public EnemyBehaviorKind Behavior { get; set; } = EnemyBehaviorKind.Walker;
+        /// <summary>What a bullet throws out of it.</summary>
+        public EnemyImpact Impact { get; set; } = EnemyImpact.Blood;
         public float ModelScale { get; set; } = 1f;
         public bool IsBoss { get; set; } = false;
         public string BossTitle { get; set; } = "";
@@ -252,6 +265,9 @@ namespace GodotKit
 
         public override void _Ready()
         {
+            // it moves on the physics step: drawn between its last two steps it glides at any frame rate, as it did
+            // in Unity where it moved every frame (the tree must have interpolation on; reset below, once built)
+            PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
             Health = MaxHealth;
             _homePos = GlobalPosition;
             _patrolGoal = _homePos;
@@ -337,12 +353,14 @@ namespace GodotKit
                 _pose?.Carry(WeaponId);
                 _pose?.Step(0f, false, 0f);
             }
+            ResetPhysicsInterpolation();   // born where it stands, not sliding in from the last place drawn
         }
 
         private void CacheAndTintVisuals(Node node)
         {
             if (node is MeshInstance3D mi && mi.Mesh != null)
             {
+                _flashMeshes.Add(mi);
                 bool tinted = MathF.Abs(VisualTintR - 1f) > 0.02f || MathF.Abs(VisualTintG - 1f) > 0.02f || MathF.Abs(VisualTintB - 1f) > 0.02f;
                 int count = mi.Mesh.GetSurfaceCount();
                 for (int s = 0; s < count; s++)
@@ -385,6 +403,7 @@ namespace GodotKit
             IsDormant = dormant;
             IsAwake = !dormant;
             FarTime = 0f;
+            if (dormant) EndLeap();
         }
 
         public void WakeUp(bool notify = true)
@@ -402,6 +421,7 @@ namespace GodotKit
             IsDormant = true;
             IsAwake = false;
             FarTime = 0f;
+            EndLeap();
             _gunState = 0;
             ReleaseFireTurn?.Invoke(this);
         }
@@ -472,9 +492,10 @@ namespace GodotKit
             {
                 if (Health > 0f && !IsBoss && Behavior != EnemyBehaviorKind.Statue && _clips != null && !_clips.Swinging)
                     _clips.Play("colpito");
-                _flashTimer = 0.14f;
+                _flashTimer = FlashSeconds;
                 _hitRecoil = 1.0f;
-                SetFlash(true);
+                Flinch(hitDir);
+                ShowFlash(0);
 
                 // Shaken aim slows gunman volley
                 _shaken = 1f;
@@ -519,7 +540,8 @@ namespace GodotKit
                 _visualRoot.Rotation = Vector3.Zero;
                 _clips.Play("morte");
             }
-            SetFlash(false);
+            EndLeap();
+            _visualRoot.Scale = Handedness.Mirror;
             ReleaseFireTurn?.Invoke(this);
 
             if (Behavior == EnemyBehaviorKind.PlagueBurst && !_bursted)
@@ -541,20 +563,12 @@ namespace GodotKit
             Vector3 dir = flat.LengthSquared() > 0.001f ? flat.Normalized() : -Transform.Basis.Z;
             float impulse = isBlast ? 7.5f : Math.Clamp(1.8f + lastDmg * 0.04f, 2f, 8f);
             _deathVel = dir * impulse + Vector3.Up * (isBlast ? 4.8f : 1.8f);
-            _deathSpinAxis = new Vector3(-dir.Z, 0f, dir.X).Normalized();
+            // the top of the body goes the way it was thrown: the axis in the rig's own frame, where the visual turns
+            Vector3 thrown = GlobalTransform.Basis.Orthonormalized().Transposed() * dir;
+            _deathSpinAxis = Vector3.Up.Cross(new Vector3(thrown.X, 0f, thrown.Z));
+            _deathSpinAxis = _deathSpinAxis.LengthSquared() > 1e-4f ? _deathSpinAxis.Normalized() : Vector3.Right;
 
             OnKilled?.Invoke(this);
-        }
-
-        private void SetFlash(bool on)
-        {
-            if (_mat != null)
-                _mat.AlbedoColor = on ? new Color(1f, 0.85f, 0.85f) : new Color(_baseColor.R * VisualTintR, _baseColor.G * VisualTintG, _baseColor.B * VisualTintB);
-            foreach (var (mesh, surf, orig) in _flashSurfaces)
-            {
-                if (!IsInstanceValid(mesh)) continue;
-                mesh.SetSurfaceOverrideMaterial(surf, on ? _flashMat : orig);
-            }
         }
 
         public override void _PhysicsProcess(double delta)
@@ -564,8 +578,10 @@ namespace GodotKit
             if (_dying)
             {
                 _deathTimer -= dt;
+                TickFlash(dt);
                 if (_animatedDeath)
                 {
+                    if (_deathTimer < 2.65f) Landed(2.5f);   // the clip's fall has reached the ground
                     if (_deathTimer < 0.9f) GlobalPosition += Vector3.Down * (0.65f * dt);
                 }
                 else if (_deathTimer > 0.9f)
@@ -575,12 +591,13 @@ namespace GodotKit
                     if (GlobalPosition.Y < _floorY)
                     {
                         GlobalPosition = new Vector3(GlobalPosition.X, _floorY, GlobalPosition.Z);
+                        if (_deathVel.Y < 0f) Landed(-_deathVel.Y);
                         _deathVel = new Vector3(_deathVel.X, 0f, _deathVel.Z);
                     }
                     _deathVel.X *= MathF.Exp(-4f * dt);
                     _deathVel.Z *= MathF.Exp(-4f * dt);
                     float fallT = Math.Clamp((2.6f - _deathTimer) / 0.42f, 0f, 1f);
-                    _visualRoot.Rotation = _deathSpinAxis * (fallT * Mathf.Pi * 0.48f);
+                    _visualRoot.Rotation = _deathSpinAxis * (fallT * DeathTopple);
                 }
                 else
                 {
@@ -591,11 +608,7 @@ namespace GodotKit
                 return;
             }
 
-            if (_flashTimer > 0f)
-            {
-                _flashTimer -= dt;
-                if (_flashTimer <= 0f) SetFlash(false);
-            }
+            TickFlash(dt);
 
             if (_hitRecoil > 0f) _hitRecoil = Mathf.MoveToward(_hitRecoil, 0f, dt * 6f);
             if (_attackCooldown > 0f) _attackCooldown -= dt;
@@ -746,7 +759,8 @@ namespace GodotKit
             {
                 _clips.Move(horizSpeed / MathF.Max(0.1f, ModelScale));
                 _visualRoot.Position = Vector3.Zero;
-                _visualRoot.Rotation = Vector3.Zero;
+                _visualRoot.Rotation = FlinchTilt(0.12f) + LeapTilt();
+                _visualRoot.Scale = Handedness.Mirror * LeapSquash();
                 return;
             }
             _pose?.Step(horizSpeed, _gunState != 0, dt);
@@ -755,7 +769,8 @@ namespace GodotKit
             float bob = !IsFlying && VisualFactory == null && horizSpeed > 0.25f ? MathF.Abs(MathF.Sin(_gaitPhase)) * 0.08f : 0f;
             float sway = !IsFlying && VisualFactory == null && horizSpeed > 0.25f ? MathF.Sin(_gaitPhase) * 0.06f : 0f;
             _visualRoot.Position = new Vector3(0f, bob, 0f);
-            _visualRoot.Rotation = new Vector3(-_hitRecoil * 0.28f, 0f, sway);
+            _visualRoot.Rotation = FlinchTilt(0.26f) + LeapTilt() + new Vector3(0f, 0f, sway);
+            _visualRoot.Scale = Handedness.Mirror * LeapSquash();
         }
 
         /// <summary>The line of sight, looked at a few times a second.</summary>
@@ -1105,32 +1120,6 @@ namespace GodotKit
             FaceDirection(d, dt * 4f);
         }
 
-        private bool StepLeaper(float dt, ref Vector3 vel, Vector3 target, Vector3 flatToTarget, float dist)
-        {
-            _leapCooldown -= dt;
-            if (_leapTimer >= 0f)
-            {
-                _leapTimer -= dt;
-                float k = Math.Clamp(_leapTimer / 0.32f, 0f, 1f);
-                vel.X = _leapDir.X * (9f * k + 2f);
-                vel.Z = _leapDir.Z * (9f * k + 2f);
-                // landing close enough, the blow starts (with its windup)
-                float reach = MeleeReach > 0f ? MeleeReach : AttackRange;
-                if (_leapTimer < 0f && dist < reach + 0.6f && _attackCooldown <= 0f) BeginMelee(dist);
-                return true;
-            }
-            if (_leapCooldown <= 0f && _meleeLock <= 0f && dist > 2.6f && dist < 7.5f && MathF.Abs(target.Y - GlobalPosition.Y) < 0.8f
-                && Sees(GlobalPosition + Vector3.Up * 1.4f, target + Vector3.Up * 1.1f, dt))
-            {
-                _leapDir = flatToTarget.Normalized();
-                FaceDirection(_leapDir, 1f);
-                _leapTimer = 0.32f;
-                _leapCooldown = 3.5f + GD.Randf() * 2f;
-                return true;
-            }
-            return false;
-        }
-
         private bool EvaluateWatched()
         {
             if (WatchedByAnyone != null) return WatchedByAnyone(this);
@@ -1322,7 +1311,8 @@ namespace GodotKit
             Vector3 flat = new Vector3(dir.X, 0f, dir.Z);
             if (flat.LengthSquared() < 0.001f) return;
             Basis targetBasis = Basis.LookingAt(flat.Normalized(), Vector3.Up);
-            Basis = Basis.Slerp(targetBasis, Math.Clamp(weight, 0f, 1f));
+            // frame after frame a slerped basis drifts off true; a debug build refuses to slerp it then (and the step is lost)
+            Basis = Basis.Orthonormalized().Slerp(targetBasis, Math.Clamp(weight, 0f, 1f));
         }
 
         private void FireRangedTracer(Vector3 targetPos)

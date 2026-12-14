@@ -103,6 +103,41 @@ namespace GodotKit
             }
         }
 
+        // the uniforms' names, made once: a string passed to SetShaderParameter becomes a new StringName on every call
+        private static readonly StringName UDSCloud = "_DSCloud";
+        private static readonly StringName UDSCloudShadow = "_DSCloudShadow";
+        private static readonly StringName UDSFog = "_DSFog";
+        private static readonly StringName UDSFogDensity = "_DSFogDensity";
+        private static readonly StringName UDSHorizon = "_DSHorizon";
+        private static readonly StringName UDSLakeCount = "_DSLakeCount";
+        private static readonly StringName UDSLakeLevels = "_DSLakeLevels";
+        private static readonly StringName UDSLakes = "_DSLakes";
+        private static readonly StringName UDSMoonDir = "_DSMoonDir";
+        private static readonly StringName UDSNight = "_DSNight";
+        private static readonly StringName UDSParams = "_DSParams";
+        private static readonly StringName UDSSceneFog = "_DSSceneFog";
+        private static readonly StringName UDSSunColor = "_DSSunColor";
+        private static readonly StringName UDSSunDir = "_DSSunDir";
+        private static readonly StringName UDSSunGlow = "_DSSunGlow";
+        private static readonly StringName UDSWind = "_DSWind";
+        private static readonly StringName UDSZenith = "_DSZenith";
+        private static readonly StringName UDesertLakeRefraction = "_DesertLakeRefraction";
+
+        private static Godot.Collections.Array<Vector4> _lakes;
+        private static Vector4 _lake0, _lake1;
+
+        /// <summary>The two lakes as the terrain's uniform array, the same array while they stay where they are.</summary>
+        private static Godot.Collections.Array<Vector4> LakesOf(in AtmosphereUniformState s)
+        {
+            if (_lakes == null || s.Lake0 != _lake0 || s.Lake1 != _lake1)
+            {
+                _lake0 = s.Lake0;
+                _lake1 = s.Lake1;
+                _lakes = new Godot.Collections.Array<Vector4> { s.Lake0, s.Lake1 };
+            }
+            return _lakes;
+        }
+
         public static void ApplyAtmosphereToMaterial(
             ShaderMaterial mat,
             AtmosphereMaterialRole role,
@@ -113,90 +148,90 @@ namespace GodotKit
             switch (role)
             {
                 case AtmosphereMaterialRole.Sky:
-                    mat.SetShaderParameter("_DSHorizon", s.Horizon);
-                    mat.SetShaderParameter("_DSZenith", s.Zenith);
-                    mat.SetShaderParameter("_DSFog", s.Fog);
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSMoonDir", s.MoonDir);
-                    mat.SetShaderParameter("_DSCloud", s.Cloud);
-                    mat.SetShaderParameter("_DSParams", s.Params);
-                    mat.SetShaderParameter("_DSSunGlow", s.SunGlow);
+                    mat.SetShaderParameter(UDSHorizon, s.Horizon);
+                    mat.SetShaderParameter(UDSZenith, s.Zenith);
+                    mat.SetShaderParameter(UDSFog, s.Fog);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSMoonDir, s.MoonDir);
+                    mat.SetShaderParameter(UDSCloud, s.Cloud);
+                    mat.SetShaderParameter(UDSParams, s.Params);
+                    mat.SetShaderParameter(UDSSunGlow, s.SunGlow);
                     break;
 
                 case AtmosphereMaterialRole.Terrain:
-                    mat.SetShaderParameter("_DSHorizon", s.Horizon);
-                    mat.SetShaderParameter("_DSZenith", s.Zenith);
-                    mat.SetShaderParameter("_DSFog", s.Fog);
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSMoonDir", s.MoonDir);
-                    mat.SetShaderParameter("_DSCloud", s.Cloud);
-                    mat.SetShaderParameter("_DSCloudShadow", s.CloudShadow);
-                    mat.SetShaderParameter("_DSParams", s.Params);
-                    mat.SetShaderParameter("_DSSunGlow", s.SunGlow);
-                    mat.SetShaderParameter("_DSNight", s.Night);
-                    mat.SetShaderParameter("_DSFogDensity", s.FogDensity);
-                    mat.SetShaderParameter("_DSSceneFog", s.SceneFog);
-                    mat.SetShaderParameter("_DSLakes", new Godot.Collections.Array<Vector4> { s.Lake0, s.Lake1 });
-                    mat.SetShaderParameter("_DSLakeLevels", s.LakeLevels);
-                    mat.SetShaderParameter("_DSLakeCount", s.LakeCount);
+                    mat.SetShaderParameter(UDSHorizon, s.Horizon);
+                    mat.SetShaderParameter(UDSZenith, s.Zenith);
+                    mat.SetShaderParameter(UDSFog, s.Fog);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSMoonDir, s.MoonDir);
+                    mat.SetShaderParameter(UDSCloud, s.Cloud);
+                    mat.SetShaderParameter(UDSCloudShadow, s.CloudShadow);
+                    mat.SetShaderParameter(UDSParams, s.Params);
+                    mat.SetShaderParameter(UDSSunGlow, s.SunGlow);
+                    mat.SetShaderParameter(UDSNight, s.Night);
+                    mat.SetShaderParameter(UDSFogDensity, s.FogDensity);
+                    mat.SetShaderParameter(UDSSceneFog, s.SceneFog);
+                    mat.SetShaderParameter(UDSLakes, LakesOf(s));
+                    mat.SetShaderParameter(UDSLakeLevels, s.LakeLevels);
+                    mat.SetShaderParameter(UDSLakeCount, s.LakeCount);
                     break;
 
                 case AtmosphereMaterialRole.Lake:
-                    mat.SetShaderParameter("_DSHorizon", s.Horizon);
-                    mat.SetShaderParameter("_DSZenith", s.Zenith);
-                    mat.SetShaderParameter("_DSFog", s.Fog);
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSMoonDir", s.MoonDir);
-                    mat.SetShaderParameter("_DSCloud", s.Cloud);
-                    mat.SetShaderParameter("_DSParams", s.Params);
-                    mat.SetShaderParameter("_DSNight", s.Night);
-                    mat.SetShaderParameter("_DSWind", s.Wind);
-                    mat.SetShaderParameter("_DesertLakeRefraction", s.LakeRefraction);
+                    mat.SetShaderParameter(UDSHorizon, s.Horizon);
+                    mat.SetShaderParameter(UDSZenith, s.Zenith);
+                    mat.SetShaderParameter(UDSFog, s.Fog);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSMoonDir, s.MoonDir);
+                    mat.SetShaderParameter(UDSCloud, s.Cloud);
+                    mat.SetShaderParameter(UDSParams, s.Params);
+                    mat.SetShaderParameter(UDSNight, s.Night);
+                    mat.SetShaderParameter(UDSWind, s.Wind);
+                    mat.SetShaderParameter(UDesertLakeRefraction, s.LakeRefraction);
                     break;
 
                 case AtmosphereMaterialRole.Underwater:
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSParams", s.Params);
-                    mat.SetShaderParameter("_DSNight", s.Night);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSParams, s.Params);
+                    mat.SetShaderParameter(UDSNight, s.Night);
                     break;
 
                 case AtmosphereMaterialRole.Prop:
-                    mat.SetShaderParameter("_DSWind", s.Wind);
-                    mat.SetShaderParameter("_DSNight", s.Night);
-                    mat.SetShaderParameter("_DSCloudShadow", s.CloudShadow);
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSFog", s.Fog);
-                    mat.SetShaderParameter("_DSFogDensity", s.FogDensity);
-                    mat.SetShaderParameter("_DSSceneFog", s.SceneFog);
-                    mat.SetShaderParameter("_DSParams", s.Params);
+                    mat.SetShaderParameter(UDSWind, s.Wind);
+                    mat.SetShaderParameter(UDSNight, s.Night);
+                    mat.SetShaderParameter(UDSCloudShadow, s.CloudShadow);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSFog, s.Fog);
+                    mat.SetShaderParameter(UDSFogDensity, s.FogDensity);
+                    mat.SetShaderParameter(UDSSceneFog, s.SceneFog);
+                    mat.SetShaderParameter(UDSParams, s.Params);
                     break;
 
                 case AtmosphereMaterialRole.Track:
                 case AtmosphereMaterialRole.Print:
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
                     break;
 
                 default:
-                    mat.SetShaderParameter("_DSHorizon", s.Horizon);
-                    mat.SetShaderParameter("_DSZenith", s.Zenith);
-                    mat.SetShaderParameter("_DSFog", s.Fog);
-                    mat.SetShaderParameter("_DSSunDir", s.SunDir);
-                    mat.SetShaderParameter("_DSSunColor", s.SunColor);
-                    mat.SetShaderParameter("_DSMoonDir", s.MoonDir);
-                    mat.SetShaderParameter("_DSCloud", s.Cloud);
-                    mat.SetShaderParameter("_DSCloudShadow", s.CloudShadow);
-                    mat.SetShaderParameter("_DSParams", s.Params);
-                    mat.SetShaderParameter("_DSSunGlow", s.SunGlow);
-                    mat.SetShaderParameter("_DSNight", s.Night);
-                    mat.SetShaderParameter("_DSWind", s.Wind);
-                    mat.SetShaderParameter("_DSFogDensity", s.FogDensity);
-                    mat.SetShaderParameter("_DSSceneFog", s.SceneFog);
-                    mat.SetShaderParameter("_DesertLakeRefraction", s.LakeRefraction);
+                    mat.SetShaderParameter(UDSHorizon, s.Horizon);
+                    mat.SetShaderParameter(UDSZenith, s.Zenith);
+                    mat.SetShaderParameter(UDSFog, s.Fog);
+                    mat.SetShaderParameter(UDSSunDir, s.SunDir);
+                    mat.SetShaderParameter(UDSSunColor, s.SunColor);
+                    mat.SetShaderParameter(UDSMoonDir, s.MoonDir);
+                    mat.SetShaderParameter(UDSCloud, s.Cloud);
+                    mat.SetShaderParameter(UDSCloudShadow, s.CloudShadow);
+                    mat.SetShaderParameter(UDSParams, s.Params);
+                    mat.SetShaderParameter(UDSSunGlow, s.SunGlow);
+                    mat.SetShaderParameter(UDSNight, s.Night);
+                    mat.SetShaderParameter(UDSWind, s.Wind);
+                    mat.SetShaderParameter(UDSFogDensity, s.FogDensity);
+                    mat.SetShaderParameter(UDSSceneFog, s.SceneFog);
+                    mat.SetShaderParameter(UDesertLakeRefraction, s.LakeRefraction);
                     break;
             }
         }

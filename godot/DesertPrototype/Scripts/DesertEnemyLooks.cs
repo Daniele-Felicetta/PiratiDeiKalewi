@@ -42,6 +42,7 @@ namespace DesertPrototype
             "Flagellante" => Flagellant,
             "Statua" => Petrify,
             "Cardinale" => Cardinal,
+            "Medusa" => DesertJellyRig.Attach,
             _ => Looks.TryGetValue(kind, out Look look) ? visual => Dress(visual, look) : null
         };
 

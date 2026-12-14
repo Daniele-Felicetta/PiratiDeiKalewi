@@ -73,7 +73,7 @@ namespace GodotKit
     /// <summary>
     /// Reusable seat-scoped hitscan weapon controller with pellet/cone dispersion,
     /// distance falloff, multi-target piercing, headshot detection, bullet tracers,
-    /// shell casing ejection, impact bursts, and magazine/reload state.
+    /// shell casing ejection, surface impacts (<see cref="ImpactFx"/>), and magazine/reload state.
     /// </summary>
     public partial class HitscanShooter : Node3D
     {
@@ -102,6 +102,10 @@ namespace GodotKit
         public Action<Vector3> OnHitEnemy { get; set; }
         public Action<HitscanShotResult> OnHitDetailed { get; set; }
         public Action OnDryFire { get; set; }
+        /// <summary>What the world is made of where a bullet struck (point, normal, collider); stone when unset.</summary>
+        public Func<Vector3, Vector3, Node, ImpactSurface> SurfaceAt { get; set; }
+        /// <summary>A sound of the shot's aftermath: id (impact_*, ricochet, casing, casing_shell), where, volume, pitch.</summary>
+        public Action<string, Vector3, float, float> OnSound { get; set; }
 
         private float _fireCooldown = 0f;
         private float _reloadTimer = 0f;
@@ -109,44 +113,44 @@ namespace GodotKit
         private float _burstTimer = 0f;
         private readonly Random _rng = new(707);
         private ISeatInputSource _fallbackInput;
-        private StandardMaterial3D _tracerMat;
-        private StandardMaterial3D _impactBloodMat;
-        private StandardMaterial3D _impactDustMat;
-        private StandardMaterial3D _brassMat;
-        private StandardMaterial3D _shellMat;
+        private PhysicsRayQueryParameters3D _query;
+        private readonly Godot.Collections.Array<Rid> _excluded = new();
+        private ulong _impactSoundMs;
+        private ulong _surfaceFrame = ulong.MaxValue;
+        private Vector3 _surfacePoint;
+        private Node _surfaceCollider;
+        private ImpactSurface _surface;
+
+        // casings and magazines: rigid bodies made once and thrown again, each heard once on its first touch
+        private const int ShellCap = 20, MagCap = 3;
+        private const float ShellLife = 7f, MagLife = 15f;
+        private sealed class ShellDrop
+        {
+            public RigidBody3D Body;
+            public MeshInstance3D Mesh;
+            public CollisionShape3D Shape;
+            public float Left, Volume, Pitch;
+            public bool Heard;
+            public string Sound;
+        }
+        private readonly ShellDrop[] _shells = new ShellDrop[ShellCap];
+        private readonly ShellDrop[] _mags = new ShellDrop[MagCap];
+        private int _shellNext, _magNext;
+        private static readonly Dictionary<string, (CylinderMesh mesh, BoxShape3D shape)> s_shellForms = new();
+        private static StandardMaterial3D s_brassMat, s_shellMat, s_magMat;
+        private static BoxMesh s_magMesh;
+        private static BoxShape3D s_magShape;
 
         public override void _Ready()
         {
             AmmoInMag = MagSize;
-            _tracerMat = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(1f, 0.90f, 0.55f),
-                EmissionEnabled = true,
-                Emission = new Color(1f, 0.85f, 0.45f),
-                EmissionEnergyMultiplier = 2.0f,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
-            };
-            _impactBloodMat = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.85f, 0.12f, 0.10f),
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
-            };
-            _impactDustMat = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.88f, 0.78f, 0.58f),
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
-            };
-            _brassMat = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.86f, 0.68f, 0.24f),
-                Metallic = 0.88f,
-                Roughness = 0.28f
-            };
-            _shellMat = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.75f, 0.16f, 0.12f),
-                Roughness = 0.45f
-            };
+        }
+
+        public override void _ExitTree()
+        {
+            // what this shooter threw lies under the effects node, and only this shooter puts it away: it goes now
+            FreeDrops(_shells);
+            FreeDrops(_mags);
         }
 
         public void ApplyProfile(HitscanProfile profile)
@@ -169,6 +173,7 @@ namespace GodotKit
 
         public override void _Process(double delta)
         {
+            TickDrops((float)delta);
             if (ExternalControlled) return;
 
             float dt = (float)delta;
@@ -299,8 +304,11 @@ namespace GodotKit
         {
             var space = GetWorld3D().DirectSpaceState;
             int enemyHits = 0;
+            ImpactFx fx = ImpactFx.Of(this);
+            float scale = pellets > 1 ? 0.6f : 1f;   // a shotgun's pellets strike smaller (Unity)
 
             Vector3 mainDir = ApplyCone(aimForward, spreadDeg);
+            _query ??= new PhysicsRayQueryParameters3D();
 
             for (int p = 0; p < pellets; p++)
             {
@@ -313,15 +321,16 @@ namespace GodotKit
                 Vector3 segStart = rayOrigin;
                 float remaining = maxRange;
                 Vector3 endPos = rayOrigin + dir * maxRange;
-                var excluded = new Godot.Collections.Array<Rid>();
-                if (excludeRid.HasValue) excluded.Add(excludeRid.Value);
+                _excluded.Clear();
+                if (excludeRid.HasValue) _excluded.Add(excludeRid.Value);
 
                 while (remaining > 0.2f)
                 {
                     Vector3 segEnd = segStart + dir * remaining;
-                    using var query = PhysicsRayQueryParameters3D.Create(segStart, segEnd);
-                    if (excluded.Count > 0) query.Exclude = excluded;
-                    var hit = space.IntersectRay(query);
+                    _query.From = segStart;
+                    _query.To = segEnd;
+                    _query.Exclude = _excluded;
+                    var hit = space.IntersectRay(_query);
 
                     if (hit.Count == 0 || !hit.TryGetValue("position", out Variant posVar))
                         break;
@@ -351,13 +360,13 @@ namespace GodotKit
                         enemyHits++;
                         OnHitEnemy?.Invoke(hitPos);
                         OnHitDetailed?.Invoke(new HitscanShotResult(hitPos, hitNrm, dmg, true, isHead, killed, enemy));
-                        SpawnImpactBurst(hitPos, true);
+                        FleshImpact(fx, enemy.Impact, hitPos, hitNrm, dir, isHead, scale, rayOrigin);
 
                         if (pierced < pierceCount)
                         {
                             pierced++;
                             mult *= pierceMult;
-                            excluded.Add(enemy.GetRid());
+                            _excluded.Add(enemy.GetRid());
                             remaining = MathF.Max(0f, remaining - segStart.DistanceTo(hitPos) - 0.05f);
                             segStart = hitPos + dir * 0.05f;
                             continue;
@@ -378,13 +387,13 @@ namespace GodotKit
                         enemyHits++;
                         OnHitEnemy?.Invoke(hitPos);
                         OnHitDetailed?.Invoke(new HitscanShotResult(hitPos, hitNrm, dmg, true, isHead, killed, sniper));
-                        SpawnImpactBurst(hitPos, true);
+                        FleshImpact(fx, EnemyImpact.Blood, hitPos, hitNrm, dir, isHead, scale, rayOrigin);
                         break;
                     }
                     else
                     {
                         OnHitDetailed?.Invoke(new HitscanShotResult(hitPos, hitNrm, 0f, false, false, false, colObj as Node));
-                        SpawnImpactBurst(hitPos, false);
+                        WorldImpact(fx, hitPos, hitNrm, dir, colObj as Node, scale, rayOrigin);
                         break;
                     }
                 }
@@ -411,131 +420,209 @@ namespace GodotKit
             return (unitDir + right * (r * MathF.Cos(phi)) + up * (r * MathF.Sin(phi))).Normalized();
         }
 
+        /// <summary>The bullet struck the world: the family of what it struck decides dust, chips, sparks, hole and sound
+        /// (one sound every 45 ms at most, the pellets of a shotgun make one, and only within 45 m of the shooter).</summary>
+        private void WorldImpact(ImpactFx fx, Vector3 at, Vector3 normal, Vector3 dir, Node collider, float scale, Vector3 eye)
+        {
+            if (fx == null) return;
+            ImpactSurface surface = SurfaceOf(at, normal, collider);
+            // a hole only on what stays where it is
+            bool hole = (collider is StaticBody3D && collider is not AnimatableBody3D) || collider is CsgShape3D || collider is GridMap;
+            fx.Surface(surface, at, normal, dir, scale, hole, out float volume, out bool ricochet);
+            if (OnSound == null || eye.DistanceSquaredTo(at) > 45f * 45f) return;
+            ulong now = Time.GetTicksMsec();
+            if (now - _impactSoundMs >= 45)
+            {
+                _impactSoundMs = now;
+                OnSound(ImpactFx.SoundOf(surface), at + normal * 0.05f, volume * Mathf.Lerp(0.75f, 1f, Math.Clamp(scale, 0f, 1f)),
+                        0.92f + (float)_rng.NextDouble() * 0.16f);
+            }
+            if (ricochet) OnSound("ricochet", at + normal * 0.05f, 0.30f, 0.9f + (float)_rng.NextDouble() * 0.22f);
+        }
+
+        // the pellets of one shot that strike close together ask the world once
+        private ImpactSurface SurfaceOf(Vector3 at, Vector3 normal, Node collider)
+        {
+            if (SurfaceAt == null) return ImpactSurface.Stone;
+            ulong frame = Engine.GetProcessFrames();
+            if (frame == _surfaceFrame && collider == _surfaceCollider && at.DistanceSquaredTo(_surfacePoint) < 1.5f * 1.5f) return _surface;
+            _surfaceFrame = frame;
+            _surfaceCollider = collider;
+            _surfacePoint = at;
+            return _surface = SurfaceAt(at, normal, collider);
+        }
+
+        /// <summary>The bullet struck a creature: what comes out of it (EnemyRig.Impact), and the knock of wood or the ring of
+        /// brass.</summary>
+        private void FleshImpact(ImpactFx fx, EnemyImpact kind, Vector3 at, Vector3 normal, Vector3 dir, bool head, float scale, Vector3 eye)
+        {
+            string sound = fx?.Flesh(kind, at, normal, dir, head, scale);
+            if (sound == null || OnSound == null || eye.DistanceSquaredTo(at) > 45f * 45f) return;
+            ulong now = Time.GetTicksMsec();
+            if (now - _impactSoundMs < 45) return;
+            _impactSoundMs = now;
+            OnSound(sound, at, 0.5f, 0.92f + (float)_rng.NextDouble() * 0.16f);
+        }
+
         public void SpawnTracer(Vector3 start, Vector3 end, Color? color = null, float width = 0.018f, float life = 0.055f)
         {
-            float len = start.DistanceTo(end);
-            if (len < 0.2f || !IsInsideTree()) return;
-
-            Material mat = _tracerMat;
-            if (color.HasValue)
-            {
-                mat = new StandardMaterial3D
-                {
-                    AlbedoColor = color.Value,
-                    EmissionEnabled = true,
-                    Emission = color.Value,
-                    EmissionEnergyMultiplier = 2.4f,
-                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
-                };
-            }
-
-            float w = Math.Clamp(width * 1.8f, 0.012f, 0.06f);
-            var beam = new MeshInstance3D
-            {
-                Mesh = new BoxMesh { Size = new Vector3(w, w, len) },
-                MaterialOverride = mat
-            };
-            GetTree().Root.AddChild(beam);
-            beam.GlobalPosition = (start + end) * 0.5f;
-            Vector3 up = Mathf.Abs((end - start).Normalized().Y) > 0.98f ? Vector3.Right : Vector3.Up;
-            beam.LookAt(end, up);
-
-            GetTree().CreateTimer(life).Timeout += () =>
-            {
-                if (IsInstanceValid(beam)) beam.QueueFree();
-            };
+            if (start.DistanceTo(end) < 0.2f || !IsInsideTree()) return;
+            ImpactFx.Of(this)?.Tracer(start, end, color ?? new Color(1f, 0.90f, 0.55f), width, life);
         }
 
         public void SpawnImpactBurst(Vector3 pos, bool isEnemy)
         {
             if (!IsInsideTree()) return;
-            var particles = new CpuParticles3D
-            {
-                Emitting = true,
-                OneShot = true,
-                Explosiveness = 0.92f,
-                Amount = isEnemy ? 12 : 8,
-                Lifetime = 0.28f,
-                Mesh = new BoxMesh { Size = new Vector3(0.07f, 0.07f, 0.07f) },
-                MaterialOverride = isEnemy ? _impactBloodMat : _impactDustMat,
-                Direction = Vector3.Up,
-                Spread = 75f,
-                InitialVelocityMin = 2.5f,
-                InitialVelocityMax = 6.5f,
-                Gravity = new Vector3(0f, -14f, 0f)
-            };
-            GetTree().Root.AddChild(particles);
-            particles.GlobalPosition = pos;
-
-            GetTree().CreateTimer(0.45).Timeout += () =>
-            {
-                if (IsInstanceValid(particles)) particles.QueueFree();
-            };
+            ImpactFx.Of(this)?.Burst(pos, isEnemy);
         }
 
+        /// <summary>An empty case thrown out to the right and up, real size by kind (pistol, rifle, big, shell: Unity's), heard
+        /// once when it first touches something; 20 a shooter, each lying 7 s.</summary>
         public void SpawnCasing(Vector3 origin, Vector3 camRight, Vector3 camUp, string kind)
         {
             if (!IsInsideTree()) return;
-            bool isShell = kind == "shell";
-            var rb = new RigidBody3D
-            {
-                Name = "ShellCasing",
-                Mass = 0.04f,
-                CollisionLayer = 0,
-                CollisionMask = 1,
-                LinearVelocity = camRight * (1.6f + (float)_rng.NextDouble() * 0.8f) + camUp * (1.2f + (float)_rng.NextDouble() * 0.6f),
-                AngularVelocity = new Vector3((float)_rng.NextDouble() * 14f, (float)_rng.NextDouble() * 18f, (float)_rng.NextDouble() * 12f)
-            };
-            rb.AddChild(new CollisionShape3D
-            {
-                Shape = new BoxShape3D { Size = isShell ? new Vector3(0.02f, 0.02f, 0.055f) : new Vector3(0.012f, 0.012f, 0.038f) }
-            });
-            rb.AddChild(new MeshInstance3D
-            {
-                Mesh = new CylinderMesh
-                {
-                    TopRadius = isShell ? 0.01f : 0.006f,
-                    BottomRadius = isShell ? 0.01f : 0.006f,
-                    Height = isShell ? 0.055f : 0.036f,
-                    RadialSegments = 8
-                },
-                MaterialOverride = isShell ? _shellMat : _brassMat,
-                Rotation = new Vector3(Mathf.Pi * 0.5f, 0f, 0f)
-            });
-            GetTree().Root.AddChild(rb);
-            rb.GlobalPosition = origin;
+            ImpactFx host = ImpactFx.Of(this);
+            if (host == null) return;
+            ShellDrop drop = _shells[_shellNext];
+            if (drop == null || !IsInstanceValid(drop.Body)) drop = _shells[_shellNext] = NewDrop(host);
+            _shellNext = (_shellNext + 1) % ShellCap;
 
-            GetTree().CreateTimer(2.2).Timeout += () =>
-            {
-                if (IsInstanceValid(rb)) rb.QueueFree();
-            };
+            bool isShell = kind == "shell";
+            (CylinderMesh mesh, BoxShape3D shape) = ShellForm(kind);
+            drop.Mesh.Mesh = mesh;
+            drop.Mesh.MaterialOverride = isShell ? s_shellMat : s_brassMat;
+            drop.Shape.Shape = shape;
+            drop.Sound = isShell ? "casing_shell" : "casing";
+            drop.Pitch = (kind == "pistol" ? 1.2f : kind == "big" ? 0.8f : 1f) * (0.9f + (float)_rng.NextDouble() * 0.25f);
+            drop.Volume = 0.3f + (float)_rng.NextDouble() * 0.1f;
+            // along the bore, as it leaves the breech, spinning
+            Vector3 x = camRight.Normalized(), axis = camRight.Cross(camUp).Normalized();
+            Vector3 velocity = camRight * (1.6f + (float)_rng.NextDouble() * 0.8f) + camUp * (1.2f + (float)_rng.NextDouble() * 0.6f);
+            var spin = new Vector3((float)_rng.NextDouble() * 14f, (float)_rng.NextDouble() * 18f, (float)_rng.NextDouble() * 12f);
+            Throw(drop, new Transform3D(new Basis(x, axis, x.Cross(axis)), origin), velocity, spin, ShellLife, 0.02f);
         }
 
+        /// <summary>The empty magazine of an empty reload: it falls, clatters once (the casing's sound, lower and louder) and
+        /// lies 15 s; three a shooter.</summary>
         public void SpawnDroppedMagazine(Vector3 origin, Vector3 velocity, bool magUp = false)
         {
             if (!IsInsideTree()) return;
-            var rb = new RigidBody3D
+            ImpactFx host = ImpactFx.Of(this);
+            if (host == null) return;
+            ShellDrop drop = _mags[_magNext];
+            if (drop == null || !IsInstanceValid(drop.Body)) drop = _mags[_magNext] = NewDrop(host);
+            _magNext = (_magNext + 1) % MagCap;
+
+            Materials();
+            s_magMesh ??= new BoxMesh { Size = new Vector3(0.04f, 0.14f, 0.07f) };
+            s_magShape ??= new BoxShape3D { Size = new Vector3(0.04f, 0.14f, 0.07f) };
+            drop.Mesh.Mesh = s_magMesh;
+            drop.Mesh.MaterialOverride = s_magMat;
+            drop.Shape.Shape = s_magShape;
+            drop.Sound = "casing";
+            drop.Pitch = 0.55f + (float)_rng.NextDouble() * 0.08f;
+            drop.Volume = 0.85f;
+            Throw(drop, new Transform3D(Basis.Identity, origin), velocity, new Vector3(4f, 6f, -3f), MagLife, 0.35f);
+        }
+
+        private ShellDrop NewDrop(ImpactFx host)
+        {
+            var drop = new ShellDrop();
+            drop.Body = new RigidBody3D
             {
-                Name = "DroppedMag",
-                Mass = 0.35f,
+                Name = "DroppedShell",
+                Mass = 0.02f,
                 CollisionLayer = 0,
                 CollisionMask = 1,
-                LinearVelocity = velocity,
-                AngularVelocity = new Vector3(4f, 6f, -3f)
+                ContactMonitor = true,
+                MaxContactsReported = 4,
+                ContinuousCd = true,
+                Freeze = true,
+                Visible = false,
+                TopLevel = true
             };
-            rb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.04f, 0.14f, 0.07f) } });
-            rb.AddChild(new MeshInstance3D
-            {
-                Mesh = new BoxMesh { Size = new Vector3(0.04f, 0.14f, 0.07f) },
-                MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.16f, 0.18f), Metallic = 0.7f, Roughness = 0.45f }
-            });
-            GetTree().Root.AddChild(rb);
-            rb.GlobalPosition = origin;
+            drop.Shape = new CollisionShape3D();
+            drop.Mesh = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            drop.Body.AddChild(drop.Shape);
+            drop.Body.AddChild(drop.Mesh);
+            drop.Body.BodyEntered += other => Touched(drop, other);
+            host.AddChild(drop.Body);
+            return drop;
+        }
 
-            GetTree().CreateTimer(6.0).Timeout += () =>
+        private void Throw(ShellDrop drop, Transform3D at, Vector3 velocity, Vector3 spin, float life, float mass)
+        {
+            RigidBody3D body = drop.Body;
+            body.Mass = mass;
+            body.Freeze = false;
+            body.Visible = true;
+            body.Transform = at;
+            body.LinearVelocity = velocity;
+            body.AngularVelocity = spin;
+            body.Sleeping = false;
+            drop.Heard = false;
+            drop.Left = life;
+        }
+
+        private void Touched(ShellDrop drop, Node other)
+        {
+            // the world rings, a body does not: brass leaving the gun brushes the shooter's own capsule (the magazine is let go
+            // inside it), and that is not the clink one waits for
+            if (drop.Heard || drop.Left <= 0f || other is CharacterBody3D || !IsInstanceValid(drop.Body)) return;
+            drop.Heard = true;
+            OnSound?.Invoke(drop.Sound, drop.Body.GlobalPosition, drop.Volume, drop.Pitch);
+        }
+
+        private void TickDrops(float dt)
+        {
+            Expire(_shells, dt);
+            Expire(_mags, dt);
+        }
+
+        private static void FreeDrops(ShellDrop[] drops)
+        {
+            for (int i = 0; i < drops.Length; i++)
             {
-                if (IsInstanceValid(rb)) rb.QueueFree();
+                if (drops[i] != null && IsInstanceValid(drops[i].Body)) drops[i].Body.QueueFree();
+                drops[i] = null;
+            }
+        }
+
+        private static void Expire(ShellDrop[] drops, float dt)
+        {
+            for (int i = 0; i < drops.Length; i++)
+            {
+                ShellDrop drop = drops[i];
+                if (drop == null || drop.Left <= 0f) continue;
+                if ((drop.Left -= dt) > 0f || !IsInstanceValid(drop.Body)) continue;
+                drop.Body.Visible = false;
+                drop.Body.Freeze = true;
+            }
+        }
+
+        private static (CylinderMesh, BoxShape3D) ShellForm(string kind)
+        {
+            Materials();
+            kind = kind is "pistol" or "big" or "shell" ? kind : "rifle";
+            if (s_shellForms.TryGetValue(kind, out (CylinderMesh mesh, BoxShape3D shape) form)) return form;
+            (float r, float h) = kind switch
+            {
+                "pistol" => (0.0048f, 0.019f),
+                "big" => (0.0105f, 0.075f),
+                "shell" => (0.0102f, 0.070f),
+                _ => (0.0057f, 0.045f)
             };
+            form = (new CylinderMesh { TopRadius = r, BottomRadius = r, Height = h, RadialSegments = 8, Rings = 1 },
+                    new BoxShape3D { Size = new Vector3(r * 2f, h, r * 2f) });
+            s_shellForms[kind] = form;
+            return form;
+        }
+
+        private static void Materials()
+        {
+            s_brassMat ??= new StandardMaterial3D { AlbedoColor = new Color(0.86f, 0.68f, 0.24f), Metallic = 0.88f, Roughness = 0.28f };
+            s_shellMat ??= new StandardMaterial3D { AlbedoColor = new Color(0.75f, 0.16f, 0.12f), Roughness = 0.45f };
+            s_magMat ??= new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.16f, 0.18f), Metallic = 0.7f, Roughness = 0.45f };
         }
     }
 }

@@ -254,3 +254,85 @@ Verification: `PryingEyes.exe -batchmode -autotest -nofire -noenemies -impacttes
 resting about 4 mm above the floor, the light estimate under the strongest lamp against the darkest point, the real weapon firing at
 a wall of every family). `-impactshots` writes close-ups to `unity_logs/impatti`, including `catalogo.png`, the seven holes side by
 side on the most lit wall.
+
+## In Godot: shots, impacts and blasts
+
+Added on 14 December 2026 (`godot/GodotKit/MuzzleFlash.cs`, `godot/GodotKit/ImpactFx.cs`, `godot/GodotKit/ImpactFx.Recipes.cs`,
+`godot/GodotKit/HitscanShooter.cs`, `godot/DesertPrototype/Scripts/DesertBootstrap.ShotSurfaces.cs`). The Godot game ports the Unity
+effects above with Unity's numbers. Seen in the game so far (the frame-rate probe's pictures, 14 December 2026): the player's pistol
+flash, a swivel gun's flash and smoke, black feathers off a frigatebird and the dust of the sand; the rest is not verified in the game.
+
+- **Muzzle flash**: Unity's two crossed additive stars (`Weapon.BuildFlashStar`, a 64 px texture made once): one across the bore,
+  rolled at random and scaled 0.82-1.15, and one along it, 2.1 by 0.9 of the size and rolled up to 8 degrees. The size is
+  0.13 m times the weapon's `flash` for the player, at the weapon model's `muzzle` node and seen only by that player's camera, and
+  0.17 m times `flash` times 0.85-1.15 for gunmen, with a light 40 cm ahead (energy 1.6 times `flash`, 3 for long rifles; 4.5 or 7 m;
+  0.06 s). The tint goes from white towards the weapon's `flashColor` by 0.7. The stars show for two frames; suppressed weapons
+  have none. The player's light of 55 ms stays as it was.
+- **What a bullet strikes**: the world says it (`IDesertShotSurfaces.ShotSurfaceAt`): the ground kind the footsteps hear at the
+  point, read for a floor, a wall or a ceiling. Stone, wood, metal and water are themselves and ice is glass; sand is sand on a
+  floor and stone on a wall; meadow and forest are earth on a floor, stone and wood on a wall; carpet is cloth on a floor and plaster
+  on a wall; every ceiling is plaster; vehicles are metal and players cloth. To Unity's eight families two are added: earth (the sand's
+  cloud, darker, four puffs of 0.45 m, ten clods) and water (a spout of ten drops and a little spray, no hole).
+- **The impact** (`ImpactFx.Surface`, Unity's recipes from `Armi/Fx.cs`): chips are lit boxes in the family's two colours that
+  bounce on the floor found under the impact and lie there until they shrink away (plaster 6 of 1.2 cm, stone 8 of 1 cm, tile 9,
+  wood 8 splinters stretched 3.5 times, sand 12 grains, glass 10 shards); dust is a lit soft puff that swells and thins (sand 5 puffs
+  of 0.62 m over 1.5 s, plaster 5 of 0.42 m) and stays dark in the dark; sparks are additive streaks along their flight (metal 13 and
+  a flash of 5 to 12 cm, stone 2, glass 5). Stone ricochets 6% of the time and metal 25%: a reflected streak and a whine. A
+  shotgun's pellets strike at 0.6 of the size.
+- **Holes**: Decals, 64 at most, the oldest reused; each lies 28 s and fades over the last 4, and fades out between 30 and 40 m from
+  the camera. The texture of each family (96 px, Unity's `Fx.HoleTex`) is drawn once. Holes go only on what does not move (static
+  bodies, CSG, GridMaps) and only on the world's render layer.
+- **Creatures**: `EnemyRig.Impact` says what a bullet throws out of one: `Blood` (the default: drops that fall and a dark red
+  mist), `Splinters` (pale wood, sawdust and the knock of the board), `Sparks` (brass sparks, a flash, dark smoke and the ring of
+  metal), `Ichor` (teal jelly, bigger and slower drops) or `Feathers` (black feathers that float down and a puff of down). The
+  bestiary sets it per species.
+- **Sounds**: one synthesized strike per family (`AudioSynth.BuildSurfaceHitWav`, Unity's `SoundGen.SurfaceHit`; water is the
+  splash), three variants each. At most one every 45 ms for each shooter and only within 45 m of the shot; the family's volume
+  (0.22 cloth to 0.45 metal and glass) times 0.75 to 1 by the size, pitch 0.92-1.08, heard to 30 m. The ricochet's whine
+  (`AudioSynth.BuildRicochetWav`) plays at 0.30 and carries 35 m.
+- **Casings and magazines**: rigid bodies of real size by kind (radius and length: pistol 4.8 by 19 mm, rifle 5.7 by 45, big 10.5
+  by 75, shell 10.2 by 70), 20 for each shooter, each lying 7 s. Each is heard once when it first touches something (`casing`,
+  `casing_shell` for shells, pitch 1.2 times for pistols and 0.8 for big rounds, volume 0.3-0.4, heard to 14 m). The empty
+  magazine of an empty reload (a dark box of 4 by 14 by 7 cm, not the weapon's own) lies 15 s, three for each shooter, and clatters
+  once (the casing sound at pitch 0.55-0.63, volume 0.85).
+- **Getting hurt** kicks the view of the player who was hit: 1.2 degrees up and up to 1.2 aside (Unity's `Hurt`), times the damage
+  over 12, between 0.35 and 2, counted after the blow's 1.5 multiplier; it recovers at rate 10 and does not follow the motion comfort
+  setting, as in Unity.
+- **Blasts** of the holy water, the music box and the mine: a light of the device's colour (holy water 0.6/0.85/1, music box
+  1/0.75/0.4, mine 1/0.55/0.3; energy 8, 10 m, out in 0.35 s), 48 soft embers of 16 cm, 36 sparks flung at up to 11 m/s, a ring
+  that runs out to the blast's radius in 0.35 s, 12 dust clouds growing to 1.1-1.8 m over 1.2-1.8 s and 16 bits of grit. Every
+  player within 12 m feels it (Unity's `Shake`): the view kicks 2.4 degrees up and up to 1.6 aside times (1 - distance / 12)
+  squared times 1.2 times the motion comfort setting, and recovers at rate 8. The mine still hurts nobody. The spells' sparks, glow
+  and ring are the same pieces.
+- **Cost**: everything is pooled in one node, `ImpactFx`, under the current scene: five MultiMeshes drawn in one call each (chips
+  384, sparks 256, dust 384, glows 384, tracers 96), rewritten only while something in them lives; 64 decals, 12 lights for the
+  blasts and 8 rings; the gunmen share 8 flashes. Once warm, a shot allocates no node, mesh, material or texture (a family's hole
+  texture is drawn the first time that family is struck).
+
+Not ported: blood stains on walls, tracers that travel instead of flashing along the whole line, the magazine as a copy of the
+weapon's own, holes that ride on what moves (an `AnimatableBody3D` gets none; a static body moved by a script keeps its holes
+where they were struck), and the ricochet's thin streak (drawn at least 1.2 cm wide, like every tracer).
+
+## In Godot: a blow, a leap and a fall
+
+Added on 14 December 2026 (`godot/GodotKit/EnemyRig.Feel.cs`, `godot/DesertPrototype/Scripts/DesertEnemyDirector.Bodies.cs`). Not
+Unity's ragdolls and springs (above), but what the Godot enemies do in their place:
+
+- **The light of a hit** is laid over the body (an additive overlay, so what it is made of shows through), bright at the blow and
+  fading in four steps over 0.16 s (0.85, 0.5, 0.27, 0.1), and it stays on the killing blow while the body falls. Before, the whole body
+  turned white for 0.14 s and went back at once. A body already coated (ice) is turned white for the first half instead.
+- **The flinch** goes the way the blow went: the top of the body is pushed along the shot, 0.26 rad at the blow for a body built in
+  code, 0.12 on top of the hit clip for an animated one, easing back in about 0.17 s. Before, every blow tipped the body the same way, wherever it came from.
+- **The leap** of the Frustatore (Prying Eyes' Flagellante): from 2.6-7.5 m, with its quarry in sight and on its level, it crouches for
+  0.2 s, springs in an arc that comes down just within its reach (0.36-0.62 s in the air, 0.3-0.9 m up; a whoosh as it springs),
+  lands heavy and swings as it lands. Before, it slid along the ground at 11 m/s for 0.32 s.
+- **The fall**: a body thrown by its death topples the way the blow went (before, its turn was taken in the world's frame and not
+  the body's, so it fell any way), as far as its kind lets it (a frigatebird stays level and lies on its belly with its wings spread).
+  Where it meets the ground the ground's dust is thrown out round it (stone below ground, earth up on an island, sand on the sand), as
+  much as the fall was hard, with a thud past 3.5 m/s; an animated body raises it when its fall has reached the ground (0.75 s).
+- **Voices**: a kind may have a cry, heard as it wakes and as it dies (the frigatebird drums its pouch), and the sound of its body
+  breaking as it dies (the living lantern's glass, the Sentinella's metal, the figurehead's wood or the statue's stone) (`Species.Cry`,
+  `Species.Breaks`).
+
+Checked by the self-check (`-autotest`): a hit lays its light on the body's meshes and none is left a third of a second later; a leaper
+leaves the ground by more than 0.25 m and comes down; a frigatebird killed 4 m up comes down at more than 3 m/s (12 m/s measured).

@@ -107,8 +107,8 @@ namespace GodotKit
             float radius = Mathf.Min(Size.X, Size.Y) * 0.5f - 2f;
 
             // Dark circular dial & brass bezel
-            DrawCircle(center, radius - 2f, new Color(0.06f, 0.05f, 0.045f, 0.78f));
-            DrawArc(center, radius - 1f, 0f, Mathf.Tau, 64, Brass, 3.0f, true);
+            this.DrawDisc(center, radius - 2f, new Color(0.06f, 0.05f, 0.045f, 0.78f));
+            this.DrawArcBand(center, radius - 1f, 0f, Mathf.Tau, Brass, 3.0f);
 
             // 3-zone arc (-135 to +135 deg from top)
             float topFrac = Mathf.Clamp(_topKmh / _fullScaleKmh, 0f, 1f);
@@ -165,16 +165,16 @@ namespace GodotKit
                 center + nSide * 3.5f - nDir * 14f,
                 center - nSide * 3.5f - nDir * 14f
             };
-            DrawColoredPolygon(needlePoly, NeedleRed);
-            DrawCircle(center, 7.5f, new Color(0.05f, 0.04f, 0.035f, 0.96f));
-            DrawCircle(center, 4.5f, NeedleRed);
+            this.DrawSmallPolygon(needlePoly, NeedleRed);
+            this.DrawDisc(center, 7.5f, new Color(0.05f, 0.04f, 0.035f, 0.96f));
+            this.DrawDisc(center, 4.5f, NeedleRed);
         }
 
         private void DrawZoneArc(Vector2 center, float radius, float f0, float f1, Color col)
         {
             float a0 = (-StartDeg + SweepDeg * f0 - 90f) * Mathf.Pi / 180f;
             float a1 = (-StartDeg + SweepDeg * f1 - 90f) * Mathf.Pi / 180f;
-            DrawArc(center, radius, a0, a1, 24, col, 4.5f, true);
+            this.DrawArcBand(center, radius, a0, a1, col, 4.5f);
         }
     }
 }

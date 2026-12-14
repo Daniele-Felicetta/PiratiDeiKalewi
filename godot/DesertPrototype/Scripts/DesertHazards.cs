@@ -36,12 +36,15 @@ namespace DesertPrototype
                 _from = origin,
                 _damage = damage,
                 _speed = amber ? 14f : 9.5f,
-                _life = amber ? 1.6f : 5f
+                _life = amber ? 1.6f : 5f,
+                // it flies on the physics step: drawn between its last two steps, it does not skip at a high frame rate
+                PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On
             };
             parent.AddChild(bolt);
             bolt.GlobalPosition = origin;
             bolt.LookAt(origin + bolt._dir, Mathf.Abs(bolt._dir.Y) > 0.98f ? Vector3.Right : Vector3.Up);
             bolt.Build(amber);
+            bolt.ResetPhysicsInterpolation();
             return bolt;
         }
 

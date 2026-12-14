@@ -42,7 +42,6 @@ namespace GodotKit
             _companionHeading = heading ?? "";
             _companions.Clear();
             for (int i = 0; mates != null && i < mates.Count && i < 3; i++) _companions.Add(mates[i]);
-            QueueRedraw();
         }
 
         private void DrawCompanions(float leftX)
@@ -65,7 +64,7 @@ namespace GodotKit
             DrawRect(new Rect2(0f, y, CardW, CardH), new Color(0.86f, 0.76f, 0.55f, 0.42f));
             DrawRect(new Rect2(1f, y + 1f, CardW - 2f, CardH - 2f), back);
             DrawRect(new Rect2(0f, y, 4f, CardH), colour);
-            DrawCircle(new Vector2(23f, y + 25f), 14f, dead ? colour.Lerp(new Color(0.3f, 0.3f, 0.3f), 0.7f) : colour);
+            this.DrawDisc(new Vector2(23f, y + 25f), 14f, dead ? colour.Lerp(new Color(0.3f, 0.3f, 0.3f), 0.7f) : colour);
             DrawString(ThemeDB.FallbackFont, new Vector2(9f, y + 31f), (m.Index + 1).ToString(), HorizontalAlignment.Center, 28f, 17, new Color(0.06f, 0.05f, 0.04f));
             DrawShadowText(new Vector2(46f, y + 17f), m.Name ?? "", HorizontalAlignment.Left, 118f, 13, Ink);
 
@@ -98,7 +97,7 @@ namespace GodotKit
             if (m.Distance <= 2f) return;
             var at = new Vector2(209f, y + 39f);
             Vector2 Turned(float x, float z) => at + new Vector2(x, z).Rotated(m.Bearing);
-            DrawColoredPolygon(new[] { Turned(0f, -7f), Turned(5f, 5f), Turned(0f, 2f), Turned(-5f, 5f) }, down ? new Color(1f, 0.30f, 0.24f) : Ink);
+            this.DrawSmallPolygon(new[] { Turned(0f, -7f), Turned(5f, 5f), Turned(0f, 2f), Turned(-5f, 5f) }, down ? new Color(1f, 0.30f, 0.24f) : Ink);
         }
     }
 }

@@ -78,12 +78,13 @@ namespace GodotKit
                 FogMode = Godot.Environment.FogModeEnum.Exponential,
                 FogDensity = 0.0016f,
                 FogSkyAffect = 0.18f,
-                // soft shade where surfaces meet (ambient occlusion): without it walls, floors and rocks look pasted together
+                // soft shade where surfaces meet (ambient occlusion): without it walls, floors and rocks look pasted together;
+                // close and light as in Unity (wider and stronger, it smudged the foot of every wall and the folds of clothes)
                 SsaoEnabled = true,
-                SsaoRadius = 1.2f,
-                SsaoIntensity = 2.0f,
+                SsaoRadius = 0.6f,
+                SsaoIntensity = 1.4f,
                 SsaoPower = 1.5f,
-                SsaoLightAffect = 0.15f
+                SsaoLightAffect = 0.1f
             };
 
             _worldEnv = new WorldEnvironment { Name = "WorldEnvironment", Environment = env };

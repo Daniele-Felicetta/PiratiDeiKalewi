@@ -126,6 +126,7 @@ namespace GodotKit
             var held = SeatInputState.Empty(s.SeatIndex);
             held.Move = s.Move;
             held.LookDelta = s.LookDelta;
+            held.LookRate = s.LookRate;   // a frame with a physics step turns by the stick for its own time
             held.JumpHeld = s.JumpHeld;
             held.SprintHeld = s.SprintHeld;
             held.CrouchHeld = s.CrouchHeld;

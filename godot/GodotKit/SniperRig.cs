@@ -469,7 +469,8 @@ namespace GodotKit
             Vector3 flat = new Vector3(pt.X - GlobalPosition.X, 0f, pt.Z - GlobalPosition.Z);
             if (flat.LengthSquared() < 0.001f) return;
             Basis targetBasis = Basis.LookingAt(flat.Normalized(), Vector3.Up);
-            Basis = Basis.Slerp(targetBasis, Math.Clamp(rate, 0f, 1f));
+            // kept true: a debug build refuses to slerp a basis that has drifted (and the step is lost)
+            Basis = Basis.Orthonormalized().Slerp(targetBasis, Math.Clamp(rate, 0f, 1f));
         }
 
         private void TryReposition(Vector3 target)

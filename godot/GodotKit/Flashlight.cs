@@ -169,7 +169,7 @@ namespace GodotKit
             Transform3D view = Gaze();
             Vector3 forward = -view.Basis.Z.Normalized(), right = view.Basis.X.Normalized(), up = view.Basis.Y.Normalized();
             Quaternion want = Basis.LookingAt(forward, up).GetRotationQuaternion(); // from the axes: the view is mirrored
-            _aim = _aimed ? _aim.Slerp(want, 1f - Mathf.Exp(-26f * dt)) : want;   // a hand, not glued to the head
+            _aim = _aimed ? _aim.Normalized().Slerp(want, 1f - Mathf.Exp(-26f * dt)) : want;   // a hand, not glued to the head (kept unit: a debug build refuses a drifted one)
             _aimed = true;
 
             float power = Power(dt);

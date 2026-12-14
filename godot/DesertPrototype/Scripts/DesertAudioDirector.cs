@@ -99,6 +99,8 @@ namespace DesertPrototype
                 AddChild(Synth);
             }
             Synth.SetWindEnabled(false); // DesertAudioDirector drives routed wind on DesertAmbience
+            // four players' shots, their bullets striking and their brass falling: more voices than the default sixteen
+            Synth.EnsurePool(32);
 
             IndexWeaponSounds();
             SetupRuntimeAudioBuses();
@@ -263,7 +265,40 @@ namespace DesertPrototype
             Synth.GetOrBuild("bell", AudioSynth.BuildBellTollWav);
             Synth.GetOrBuild("boss_roar", () => AudioSynth.BuildBossRoarWav(44));
             Synth.GetOrBuild("blast", () => AudioSynth.BuildBlastWav(103));
+            // a few milliseconds now, so that the first shot at a wall does not stall the game
+            for (int i = 0; i < ImpactFx.SurfaceCount; i++) ImpactClip((ImpactSurface)i);
+            RicochetClip();
         }
+
+        private readonly AudioStreamWav[][] _impactClips = new AudioStreamWav[ImpactFx.SurfaceCount][];
+        private AudioStreamWav[] _ricochetClips;
+
+        /// <summary>One of the three strikes of a family (Unity's seeds: 500 + family * 10 + variant).</summary>
+        private AudioStreamWav ImpactClip(ImpactSurface surface)
+        {
+            int i = Math.Clamp((int)surface, 0, ImpactFx.SurfaceCount - 1);
+            if (_impactClips[i] == null)
+            {
+                var set = new AudioStreamWav[3];
+                for (int k = 0; k < 3; k++) set[k] = AudioSynth.BuildSurfaceHitWav((ImpactSurface)i, 500 + i * 10 + k);
+                _impactClips[i] = set;
+            }
+            return _impactClips[i][_rng.Next(0, 3)];
+        }
+
+        private AudioStreamWav RicochetClip()
+        {
+            _ricochetClips ??= new[] { AudioSynth.BuildRicochetWav(600), AudioSynth.BuildRicochetWav(601) };
+            return _ricochetClips[_rng.Next(0, 2)];
+        }
+
+        /// <summary>How far an event carries (Unity's distances): a bullet's strike 30 m, full within 1.5 m; a ricochet 35 m,
+        /// within 2 m; falling brass 14 m, within 1 m; everything else 95 m, within 5 m.</summary>
+        private static (float unit, float reach) ReachOf(string id) =>
+            id.StartsWith("impact_", StringComparison.Ordinal) ? (1.5f, 30f)
+            : id == "ricochet" ? (2f, 35f)
+            : id == "casing" || id == "casing_shell" ? (1f, 14f)
+            : (5f, 95f);
 
         public void SetMenuMode(bool active)
         {
@@ -343,9 +378,12 @@ namespace DesertPrototype
             if (wav == null) return;
 
             if (is2D)
+            {
                 Synth.PlayUi(wav, volDb, pitch, BusSfx);
-            else
-                Synth.PlayAt(wav, pos, volDb, pitch, unitSize: 5f, maxDistance: 95f, bus: BusSfx);
+                return;
+            }
+            (float unit, float reach) = ReachOf(id);
+            Synth.PlayAt(wav, pos, volDb, pitch, unitSize: unit, maxDistance: reach, bus: BusSfx);
         }
 
         /// <summary>A shot far off: it carries further than the other effects, and arrives late.</summary>
@@ -459,10 +497,25 @@ namespace DesertPrototype
                     return Synth.GetOrBuild("whistle", BuildWhistleWav);
                 case "boss_roar":
                     return Synth.GetOrBuild("boss_roar", () => AudioSynth.BuildBossRoarWav(44));
+                case "rattle":
+                    return Synth.GetOrBuild($"rattle_{_rng.Next(0, 3)}", () => AudioSynth.BuildThroatRattleWav(940 + _rng.Next(0, 9)));
                 case "casing":
                     return Synth.GetOrBuild("casing_brass", () => AudioSynth.BuildCasingDropWav("rifle", 11));
                 case "casing_shell":
                     return Synth.GetOrBuild("casing_shell", () => AudioSynth.BuildCasingDropWav("shell", 12));
+
+                // bullets striking the world (ImpactFx.SoundOf) and glancing off it
+                case "impact_plaster": return ImpactClip(ImpactSurface.Plaster);
+                case "impact_stone": return ImpactClip(ImpactSurface.Stone);
+                case "impact_tile": return ImpactClip(ImpactSurface.Tile);
+                case "impact_wood": return ImpactClip(ImpactSurface.Wood);
+                case "impact_metal": return ImpactClip(ImpactSurface.Metal);
+                case "impact_fabric": return ImpactClip(ImpactSurface.Fabric);
+                case "impact_glass": return ImpactClip(ImpactSurface.Glass);
+                case "impact_sand": return ImpactClip(ImpactSurface.Sand);
+                case "impact_earth": return ImpactClip(ImpactSurface.Earth);
+                case "impact_water": return ImpactClip(ImpactSurface.Water);
+                case "ricochet": return RicochetClip();
 
                 case "magia_gesto":
                 case "magia_scintille":

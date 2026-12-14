@@ -44,6 +44,21 @@ namespace PryingEyes.Deserto
             }
         }
 
+        /// <summary>Past this distance (m) the props that have a simpler copy (rocks, boulders, cacti, bushes) show it.</summary>
+        public const float LodNear = 70f;
+
+        /// <summary>Does the prop cast a shadow? The small and low things do not (grass, flowers, ferns, pebbles, bones, cairns, barrels, crates, the
+        /// fire pits): their shadows are specks nobody misses, and every view draws every caster again for the sun.</summary>
+        public static bool CastsShadow(Prop p)
+        {
+            switch (p)
+            {
+                case Prop.Tuft: case Prop.Pebbles: case Prop.Bones: case Prop.Cairn: case Prop.Barrel: case Prop.FirePit: case Prop.Crate:
+                case Prop.MeadowGrass: case Prop.Wildflowers: case Prop.ForestFern: return false;
+                default: return true;
+            }
+        }
+
         /// <summary>The props that stop a walker: a vertical capsule (radius, height at scale 1) from the ground up. Zero radius: nothing to bump into.</summary>
         public static void Solid(Prop p, out float radius, out float height)
         {

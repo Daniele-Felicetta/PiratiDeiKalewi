@@ -347,7 +347,9 @@ namespace DesertPrototype
                 s.VerticalFov = Mathf.Clamp((float)doc.Num("fov", s.VerticalFov), 45f, 75f);
                 s.ShadowQuality = doc.Int("shadows", s.ShadowQuality);
                 s.RenderScalePercent = Math.Clamp(doc.Int("renderScale", s.RenderScalePercent), 50, 100);
-                s.AntiAlias = Math.Clamp(doc.Int("antiAlias", s.AntiAlias), 0, 2);
+                s.AntiAlias = Math.Clamp(doc.Int("antiAlias", s.AntiAlias), 0, 3);
+                // SMAA was the best the edges had before MSAA came (version 3): keep the best
+                if (doc.Int("version", 1) < 3 && s.AntiAlias == 2) s.AntiAlias = 3;
                 s.SplitLight = doc.Bool("splitLight", s.SplitLight);
                 s.CrouchToggle = doc.Bool("crouchToggle", s.CrouchToggle);
                 if (doc.Int("version", 1) >= 2)   // older files held different grain/vignette/bloom meanings
@@ -394,7 +396,7 @@ namespace DesertPrototype
             try
             {
                 JsonItem doc = JsonItem.Object()
-                    .Set("version", 2)
+                    .Set("version", 3)
                     .Set("windowMode", s.WindowMode)
                     .Set("vsync", s.VSync)
                     .Set("brightness", s.Brightness)

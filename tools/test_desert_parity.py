@@ -262,6 +262,14 @@ class DesertShadersAndAssetsTests(unittest.TestCase):
 
         # Verify every uniform set in ProceduralMaterials.ApplyAtmosphereToMaterial exists in the target shader
         proc_mat = (KIT_DIR / "ProceduralMaterials.cs").read_text(encoding="utf-8-sig")
+        # a uniform is named in place ("_DSFog") or by a cached StringName (UDSFog = "_DSFog")
+        cached_names = dict(re.findall(r'StringName\s+(\w+)\s*=\s*"([^"]+)"', proc_mat))
+
+        def set_params(code: str) -> set[str]:
+            found = set(re.findall(r'SetShaderParameter\(\s*"([^"]+)"', code))
+            found |= {cached_names[n] for n in re.findall(r'SetShaderParameter\(\s*(\w+)\s*,', code) if n in cached_names}
+            return found
+
         switch_match = re.search(r"switch\s*\(role\)\s*\{(.*?)\n\s*\}", proc_mat, flags=re.S)
         self.assertIsNotNone(switch_match)
         switch_body = switch_match.group(1)
@@ -273,7 +281,7 @@ class DesertShadersAndAssetsTests(unittest.TestCase):
                 flags=re.S,
             )
             self.assertIsNotNone(case_match, f"ProceduralMaterials missing case for {role}")
-            params = set(re.findall(r'SetShaderParameter\(\s*"([^"]+)"', case_match.group(1)))
+            params = set_params(case_match.group(1))
             self.assertGreater(len(params), 0)
             missing = params - shader_uniforms[shader_name]
             self.assertEqual(
@@ -291,7 +299,7 @@ class DesertShadersAndAssetsTests(unittest.TestCase):
         ):
             fn_match = re.search(rf"\b{factory_name}\b.*?\n\s*\}}", proc_mat, flags=re.S)
             self.assertIsNotNone(fn_match)
-            params = set(re.findall(r'SetShaderParameter\(\s*"([^"]+)"', fn_match.group(0)))
+            params = set_params(fn_match.group(0))
             missing = params - shader_uniforms[shader_name]
             self.assertEqual(missing, set(), f"{shader_name} missing uniforms from {factory_name}: {sorted(missing)}")
 

@@ -546,6 +546,105 @@ namespace GodotKit
             return ToWav(s);
         }
 
+        /// <summary>A bullet striking a surface (Unity's SoundGen.SurfaceHit; three variants a family by seed): plaster that
+        /// crumbles, stone that snaps, tile that tinkles, wood that knocks, metal that rings, cloth that thuds, glass that
+        /// cracks and rains down, sand and earth that swallow the blow; water splashes.</summary>
+        public static AudioStreamWav BuildSurfaceHitWav(ImpactSurface surface, int seed)
+        {
+            if (surface == ImpactSurface.Water) return BuildSplashWav(seed);
+            var r = new Random(seed);
+            float[] s;
+            switch (surface)
+            {
+                case ImpactSurface.Stone:
+                    s = Buf(0.4f);
+                    Burst(s, 0f, U(r, 3200f, 4000f), 1.2f, 0.006f, 1.0f, r);                                   // the snap
+                    Chime(s, 0f, U(r, 1900f, 2600f), 0.025f, new[] { 1f, 2.3f, 3.9f }, new[] { 1f, 0.5f, 0.3f }, 0.35f);
+                    Thump(s, 0f, 240f, 150f, 0.015f, 0.03f, 0.45f);
+                    for (int k = 0; k < 5; k++) Burst(s, 0.02f + (float)r.NextDouble() * 0.2f, U(r, 4000f, 8000f), 2.5f, 0.003f, U(r, 0.1f, 0.3f), r);
+                    break;
+                case ImpactSurface.Tile:
+                    s = Buf(0.45f);
+                    Burst(s, 0f, U(r, 4200f, 5200f), 1.3f, 0.005f, 1.0f, r);
+                    Chime(s, 0f, U(r, 2900f, 3700f), 0.04f, new[] { 1f, 1.6f, 2.9f }, new[] { 1f, 0.55f, 0.3f }, 0.5f);
+                    Thump(s, 0f, 300f, 180f, 0.012f, 0.025f, 0.35f);
+                    for (int k = 0; k < 6; k++) Burst(s, 0.03f + (float)r.NextDouble() * 0.28f, U(r, 5000f, 9000f), 3f, 0.0025f, U(r, 0.12f, 0.32f), r);
+                    break;
+                case ImpactSurface.Wood:
+                    s = Buf(0.4f);
+                    Thump(s, 0f, U(r, 420f, 560f), U(r, 290f, 370f), 0.02f, 0.05f, 0.9f);                      // the board answering
+                    Burst(s, 0f, U(r, 1100f, 1500f), 1.3f, 0.018f, 0.8f, r);
+                    Burst(s, 0f, 4200f, 1.5f, 0.004f, 0.35f, r);
+                    for (int k = 0; k < 4; k++) Burst(s, 0.01f + (float)r.NextDouble() * 0.12f, U(r, 2000f, 4500f), 3f, 0.003f, U(r, 0.1f, 0.25f), r);
+                    break;
+                case ImpactSurface.Metal:
+                    s = Buf(0.9f);
+                    Chime(s, 0f, U(r, 900f, 1700f), 0.22f, new[] { 1f, 2.76f, 5.40f, 8.93f, 1.51f }, new[] { 1f, 0.7f, 0.45f, 0.25f, 0.5f }, 0.7f);
+                    Burst(s, 0f, 6000f, 1.5f, 0.004f, 0.8f, r);
+                    Thump(s, 0f, 320f, 220f, 0.01f, 0.03f, 0.35f);
+                    break;
+                case ImpactSurface.Fabric:
+                {
+                    s = Buf(0.25f);
+                    var lp = Biquad.LowPass(520f, 0.7f);
+                    int n = (int)(0.08f * SampleRate);
+                    for (int i = 0; i < n; i++) s[i] += lp.Run(N(r)) * MathF.Exp(-(float)i / SampleRate / 0.018f) * 2.2f;
+                    Thump(s, 0f, 130f, 90f, 0.02f, 0.04f, 0.5f);
+                    break;
+                }
+                case ImpactSurface.Glass:
+                    s = Buf(0.8f);
+                    Burst(s, 0f, 5200f, 1.0f, 0.008f, 1.0f, r);                                                 // the crack
+                    for (int k = 0; k < 9; k++)                                                                  // the shards falling
+                        Chime(s, (float)r.NextDouble() * 0.35f, U(r, 2800f, 7200f), U(r, 0.03f, 0.09f), new[] { 1f, 2.32f, 4.25f }, new[] { 1f, 0.4f, 0.2f }, U(r, 0.15f, 0.4f));
+                    break;
+                case ImpactSurface.Sand:
+                case ImpactSurface.Earth:
+                {
+                    // a dull thud that swallows itself, the hiss of the grains moved, a few falling back (earth: lower, shorter)
+                    bool earth = surface == ImpactSurface.Earth;
+                    s = Buf(0.4f);
+                    Thump(s, 0f, earth ? 95f : 110f, earth ? 60f : 70f, 0.03f, earth ? 0.06f : 0.07f, 0.9f);
+                    var lp = Biquad.LowPass(earth ? 700f : 900f, 0.7f);
+                    int n = (int)((earth ? 0.18f : 0.22f) * SampleRate);
+                    for (int i = 0; i < n; i++) s[i] += lp.Run(N(r)) * MathF.Exp(-(float)i / SampleRate / (earth ? 0.05f : 0.07f)) * (earth ? 1.5f : 1.6f);
+                    for (int k = 0; k < (earth ? 5 : 8); k++)
+                        Burst(s, 0.02f + (float)r.NextDouble() * 0.2f, U(r, earth ? 2000f : 3000f, earth ? 4500f : 6500f), 3f, 0.0025f, U(r, 0.04f, 0.14f), r);
+                    break;
+                }
+                default:                                                                                         // plaster
+                    s = Buf(0.45f);
+                    Burst(s, 0f, U(r, 1500f, 2200f), 0.8f, 0.03f, 0.9f, r);
+                    Thump(s, 0f, 190f, 120f, 0.02f, 0.045f, 0.6f);
+                    Burst(s, 0f, 5200f, 1.0f, 0.006f, 0.5f, r);
+                    for (int k = 0; k < 7; k++) Burst(s, 0.03f + (float)r.NextDouble() * 0.3f, U(r, 2500f, 6000f), 2f, 0.004f, U(r, 0.08f, 0.25f), r);   // the crumbs
+                    break;
+            }
+            Normalize(s, 0.9f);
+            return ToWav(s);
+        }
+
+        /// <summary>A bullet glancing off (Unity's SoundGen.Ricochet): a whine falling from 3-4 kHz to 1-1.5 kHz in half a
+        /// second with a quick tremble, after the sharp knock.</summary>
+        public static AudioStreamWav BuildRicochetWav(int seed)
+        {
+            var r = new Random(seed);
+            var s = Buf(0.5f);
+            double ph = 0;
+            float fA = U(r, 3200f, 4200f), fB = U(r, 1000f, 1500f);
+            for (int i = 0; i < s.Length; i++)
+            {
+                float t = (float)i / SampleRate, k = t / 0.45f;
+                float f = (fA + (fB - fA) * MathF.Pow(Math.Clamp(k, 0f, 1f), 0.6f)) * (1f + 0.02f * MathF.Sin(TwoPi * 37f * t));
+                ph += TwoPi * f / SampleRate;
+                float env = Math.Clamp(t / 0.01f, 0f, 1f) * MathF.Exp(-t / 0.16f);
+                s[i] = (float)Math.Sin(ph) * env * 0.6f + (float)Math.Sin(2 * ph) * env * 0.15f;
+            }
+            Burst(s, 0f, 5000f, 1.2f, 0.004f, 0.6f, r);
+            Normalize(s, 0.8f);
+            return ToWav(s);
+        }
+
         public static AudioStreamWav BuildHitTickWav()
         {
             var r = new Random(5);
@@ -896,6 +995,49 @@ namespace GodotKit
                     s[i0 + i] += (f1.Run(x) + f2.Run(x) * 0.7f + lp.Run(x) * 0.15f) * env;
                 }
                 at += len + U(r, 0.07f, 0.13f);
+            }
+            Normalize(s, 0.8f);
+            return ToWav(s);
+        }
+
+        /// <summary>A throat drummed like a skin: a roll of hollow knocks that quickens and swells, and over its second half a
+        /// thin wavering cry (a seabird's, whose red pouch is what it drums).</summary>
+        public static AudioStreamWav BuildThroatRattleWav(int seed = 940)
+        {
+            var r = new Random(seed);
+            float dur = U(r, 0.95f, 1.15f);
+            var raw = Buf(dur);
+            float knockHz = U(r, 150f, 200f), from = U(r, 10f, 13f), to = U(r, 20f, 26f);
+            for (double at = 0.012; at < dur - 0.1; )
+            {
+                float u = (float)(at / dur);
+                float amp = (0.55f + 0.45f * MathF.Sin(MathF.PI * MathF.Min(1f, u * 1.4f))) * U(r, 0.8f, 1.1f);
+                float f = knockHz * U(r, 0.92f, 1.08f) * (1f + 0.25f * u);
+                int i0 = (int)(at * SampleRate), n = (int)(0.05f * SampleRate);
+                for (int i = 0; i < n && i0 + i < raw.Length; i++)
+                {
+                    float t = (float)i / SampleRate;
+                    raw[i0 + i] += amp * (MathF.Sin(TwoPi * f * t) * MathF.Exp(-t / 0.014f) + N(r) * 0.6f * MathF.Exp(-t / 0.003f));
+                }
+                at += 1.0 / (from + (to - from) * u) * U(r, 0.85f, 1.15f);
+            }
+            var hollow = Biquad.BandPass(knockHz * 1.1f, 1.6f);
+            var click = Biquad.BandPass(U(r, 900f, 1300f), 2.5f);
+            var s = Buf(dur);
+            for (int i = 0; i < s.Length; i++) s[i] = hollow.Run(raw[i]) * 1.5f + click.Run(raw[i]) * 0.35f;
+
+            // the cry: a nasal whinny that wavers and falls
+            var nose = Biquad.BandPass(U(r, 1900f, 2500f), 4f);
+            float c0 = U(r, 0.38f, 0.48f) * dur, c1 = dur - 0.04f, f0 = U(r, 1150f, 1400f), wob = U(r, 8f, 11f);
+            double ph = 0;
+            for (int i = (int)(c0 * SampleRate); i < s.Length && i < (int)(c1 * SampleRate); i++)
+            {
+                float t = (float)i / SampleRate, u = (t - c0) / (c1 - c0);
+                float f = f0 * (1.12f - 0.3f * u) * (1f + 0.06f * MathF.Sin(TwoPi * wob * t));
+                ph += TwoPi * f / SampleRate;
+                float x = (float)(Math.Sin(ph) + 0.55 * Math.Sin(2 * ph) + 0.3 * Math.Sin(3 * ph + 0.7));
+                float env = SmoothStep(0f, 1f, u / 0.15f) * (1f - SmoothStep(0f, 1f, (u - 0.65f) / 0.35f));
+                s[i] += (nose.Run(x) * 0.9f + x * 0.08f) * env * 0.55f;
             }
             Normalize(s, 0.8f);
             return ToWav(s);

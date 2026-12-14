@@ -86,6 +86,7 @@ namespace DesertPrototype
         {
             bool light = PryingEyes.SplitLook.Light(_seats.Count, _splitLight);
             _atmosphere?.SetLightShadows(light);
+            if (_ground != null) _ground.FarShadows = PryingEyes.SplitLook.FarSceneryShadows(light);
             DesertRoomLights.LightPicture = light;
             foreach (Node lamp in GetTree().GetNodesInGroup(DesertRoomLights.ShadowedLamps))
                 if (lamp is Light3D window) window.ShadowEnabled = !light;
@@ -110,7 +111,6 @@ namespace DesertPrototype
         private float _playerShield { get => _p1.Shield; set => _p1.Shield = value; }
         private float _playerMaxShield => _p1.MaxShield;
         private float _damageTrail { get => _p1.DamageTrail; set => _p1.DamageTrail = value; }
-        private float _stamina { get => _p1.Stamina; set => _p1.Stamina = value; }
         private bool _playerDead { get => _p1.Dead; set => _p1.Dead = value; }
         private ulong _graceUntilMs { get => _p1.GraceUntilMs; set => _p1.GraceUntilMs = value; }
         private int _kills => _p1.Kills;
@@ -1004,6 +1004,10 @@ namespace DesertPrototype
             s.Shield -= absorbed;
             s.Health = MathF.Max(0f, s.Health - (dmg - absorbed));
             s.Bridge?.ReportPlayerDamaged(new DesertDamageEvent(attackerPos, dmg));
+            // the blow jolts the view (Unity's Hurt: 1.2 degrees up and up to 1.2 aside), more for a heavier one:
+            // a third of that for a scratch, twice it from 24 points up
+            float jolt = Math.Clamp(dmg / 12f, 0.35f, 2f);
+            s.Combat?.KickView(1.2f * jolt, (float)GD.RandRange(-1.0, 1.0) * 1.2f * jolt, 10f);
             if (s.Health > 0f) return;
 
             if (s.Perks.TakeRevive())
@@ -1036,14 +1040,23 @@ namespace DesertPrototype
             s.Player.Flying = false;
         }
 
-        /// <summary>One's own device going off near hurts the thrower, and on a shared screen whoever is close.</summary>
+        /// <summary>One's own device going off near hurts the thrower, and on a shared screen whoever is close (a mine,
+        /// <paramref name="self"/> 0, hurts nobody). Everyone within 12 m feels it in the view (Unity's Shake: 2.4 degrees
+        /// up and up to 1.6 aside at the centre, falling with the square of the distance, scaled by the motion setting).</summary>
         private void BlastPlayers(Seat thrower, Vector3 from, float radius, float self)
         {
+            const float ShakeReach = 12f, ShakeStrength = 1.2f;
             foreach (Seat s in _seats)
             {
-                if (s != thrower && !IsSplitScreen) continue;
                 Vector3 body = s.Rider.Position + Vector3.Up;
                 float d = body.DistanceTo(from);
+                if (d < ShakeReach && s.Combat != null && !s.Dead)
+                {
+                    float k = 1f - d / ShakeReach;
+                    k *= k * ShakeStrength * s.Combat.MotionIntensity;
+                    s.Combat.KickView(2.4f * k, (float)GD.RandRange(-1.0, 1.0) * 1.6f * k, 8f);
+                }
+                if (self <= 0f || (s != thrower && !IsSplitScreen)) continue;
                 if (d < radius && DesertMagicController.ClearLine(GetWorld3D().DirectSpaceState, from, body))
                     ApplyDamage(s, Mathf.Lerp(self, 4f, d / radius), from, "Esplosione");
             }

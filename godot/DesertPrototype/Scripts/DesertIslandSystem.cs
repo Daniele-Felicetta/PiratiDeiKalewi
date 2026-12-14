@@ -363,7 +363,6 @@ namespace DesertPrototype
         {
             Material ropeMat = RopeLook();
             var ironMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.18f, 0.20f), Metallic = 0.65f, Roughness = 0.45f };
-            var lampMat = new StandardMaterial3D { AlbedoColor = new Color(1f, 0.74f, 0.32f), EmissionEnabled = true, Emission = new Color(1f, 0.74f, 0.32f), EmissionEnergyMultiplier = 2.0f };
             var brassMat = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.46f, 0.18f), Metallic = 0.75f, Roughness = 0.38f };
 
             _ropeRoot = new Node3D { Name = "ClimbingRope" };
@@ -383,7 +382,13 @@ namespace DesertPrototype
 
             // Rope foot weight, lantern, and LiftBell cross-bar handle
             _ropeFootNode = new Node3D { Name = "RopeFootAndBell" };
-            _ropeFootNode.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.24f, 0.32f, 0.24f) }, MaterialOverride = lampMat });
+            var lantern = new IslandMesh();
+            lantern.Lantern(new Vector3(0f, -0.2f, 0f), 0.28f, 0.42f, new Color(0.16f, 0.16f, 0.17f), new Color(1f, 0.78f, 0.38f));
+            _ropeFootNode.AddChild(new MeshInstance3D
+            {
+                Name = "Lantern", Position = new Vector3(0f, -IslandMesh.Lift, 0f),
+                Mesh = lantern.ToMesh(ProceduralMaterials.CreateProp(fixedBrightness: true, fogMul: IslandFogMul, windSway: false))
+            });
             _ropeFootNode.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.0f, 0.09f, 0.09f) }, MaterialOverride = ironMat, Position = new Vector3(0f, 1.7f, 0f) });
             _ropeFootNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.015f, BottomRadius = 0.015f, Height = 0.85f, RadialSegments = 6 }, MaterialOverride = ironMat, Position = new Vector3(-1.9f, 1.24f, 0f) });
             _ropeFootNode.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.34f, 0.10f, 0.10f) }, MaterialOverride = brassMat, Position = new Vector3(-1.9f, 0.72f, 0f) });

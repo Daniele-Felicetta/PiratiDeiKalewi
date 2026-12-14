@@ -235,6 +235,7 @@ namespace GodotKit
             OffsetRight = 0f;
             OffsetBottom = 0f;
             MouseFilter = MouseFilterEnum.Ignore;
+            ProcessPriority = 1000;   // after whoever sets it this frame: what they set is drawn the same frame
         }
 
         public override void _Process(double delta)
@@ -271,7 +272,146 @@ namespace GodotKit
             // Scoreboard alpha
             _scoreboardAlpha = Mathf.MoveToward(_scoreboardAlpha, _scoreboardOpen ? 1f : 0f, dt * 8f);
 
-            QueueRedraw();
+            // drawn again only when what it shows has changed, and while something on it moves by itself (one frame
+            // more when that stops, to draw where it ended)
+            bool moving = Moving();
+            int shown = Signature();
+            if (moving || _wasMoving || shown != _shown) QueueRedraw();
+            _wasMoving = moving;
+            _shown = shown;
+        }
+
+        private bool _wasMoving = true;
+        private int _shown;
+
+        /// <summary>Something on the HUD changes from frame to frame by itself: a fade, a pulse, a trail, a figure.</summary>
+        private bool Moving()
+        {
+            if (ShowFps || EyeMarks.Count > 0) return true;
+            if (_trailHold > 0f || _trailFrac > _hpFrac + 0.0005f) return true;
+            if (Mathf.Abs(_crosshairGapTarget - _crosshairGap) > 0.02f) return true;
+            if (_hitTimer > 0f || _vignetteTimer > 0f || _tintLeft > 0f || _bannerTimer > 0f || _toastTimer > 0f
+                || _medalTimer > 0f || _scorePopTimer > 0f || _resourceFeedTimer > 0f) return true;
+            for (int i = 0; i < _dmgTimers.Length; i++)
+                if (_dmgTimers[i] > 0f) return true;
+            if (_bossAlpha != (_bossVisible ? 1f : 0f) || (_bossAlpha > 0f && _bossLagFrac != _bossFrac)) return true;
+            if (_scoreboardAlpha != (_scoreboardOpen ? 1f : 0f)) return true;
+            if (_objectiveAge >= ObjectiveHoldSeconds && _objectiveAge < ObjectiveHoldSeconds + ObjectiveFadeSeconds) return true;
+            if (_hp < _maxHp * 0.35f) return true;                        // the medallion breathes
+            if (_torchCharge > 0f && _torchCharge < 0.15f) return true;   // the battery blinks
+            foreach (CompanionState m in _companions)
+                if (m.Downed && m.Alive && !m.Waiting) return true;      // the card beats red
+            return false;
+        }
+
+        /// <summary>A fingerprint of everything the HUD shows that others set, rounded to what the eye can tell apart.</summary>
+        private int Signature()
+        {
+            var h = new HashCode();
+            h.Add(Size);
+            h.Add(FrameAspect);
+            h.Add(_useControllerMode);
+            h.Add(Mathf.RoundToInt(_hp * 4f));
+            h.Add(_maxHp);
+            h.Add(Mathf.RoundToInt(_shield * 4f));
+            h.Add(_maxShield);
+            h.Add(_weaponName);
+            h.Add(_fireMode);
+            h.Add(_weaponColor);
+            h.Add(_weaponConsecrated);
+            h.Add(_mag);
+            h.Add(_magSize);
+            h.Add(_reserve);
+            h.Add(_reloading);
+            h.Add((int)(_reloadProgress * 100f));
+            h.Add(_slot0.Occupied);
+            h.Add(_slot0.Active);
+            h.Add(_slot0.Upgraded);
+            h.Add(_slot1.Occupied);
+            h.Add(_slot1.Active);
+            h.Add(_slot1.Upgraded);
+            h.Add(_ammoOverrideText);
+            h.Add(_points);
+            h.Add(_pointsLabel);
+            h.Add(_oboli);
+            h.Add(_kills);
+            h.Add(_chipKind);
+            h.Add(_chipTopLabel);
+            h.Add(_chipNumeral);
+            h.Add(_objectiveLine1);
+            h.Add(_objectiveLine2);
+            h.Add(Mathf.RoundToInt(_glare * 255f));
+            h.Add(_showHomeArrow);
+            h.Add(Mathf.RoundToInt(Mathf.RadToDeg(_homeAngleRad)));
+            h.Add(_homeText);
+            h.Add(Mathf.RoundToInt(_crosshairGapTarget * 4f));
+            h.Add(Mathf.RoundToInt(_adsFrac * 255f));
+            h.Add(_isShotgun);
+            h.Add(_crosshairStyle);
+            h.Add(_promptText);
+            h.Add(ToastLift);
+            h.Add(_bossVisible);
+            h.Add(_bossName);
+            h.Add(Mathf.RoundToInt(_bossFrac * 1040f));
+            h.Add(_equipHoly);
+            h.Add(_equipLure);
+            h.Add(_equipMine);
+            h.Add(_magicVisible);
+            h.Add(Mathf.FloorToInt(_essence));
+            h.Add(Mathf.RoundToInt(_essence / _essenceMax * 440f));
+            h.Add(_spellName);
+            h.Add(Mathf.RoundToInt(_spellCdFrac * 120f));
+            h.Add(_infusionName);
+            h.Add(Mathf.RoundToInt(_infusionCdFrac * 120f));
+            h.Add(Mathf.RoundToInt(_infusionActiveFrac * 76f));
+            h.Add(_infusionActiveLabel);
+            h.Add(_perks.Count);
+            foreach (HudPerkBadge p in _perks)
+            {
+                h.Add(p.Label);
+                h.Add(p.Color);
+            }
+            h.Add(_resourcesVisible);
+            h.Add(_resourcesTitle);
+            h.Add(_resources.Count);
+            foreach (HudResourceEntry r in _resources)
+            {
+                h.Add(r.Name);
+                h.Add(r.Count);
+                h.Add(r.Color);
+            }
+            h.Add(_scoreboardOpen);
+            h.Add(_scoreboardTitle);
+            h.Add(_scoreboardRows.Count);
+            foreach (HudScoreboardRow r in _scoreboardRows)
+            {
+                h.Add(r.Label);
+                h.Add(r.Value);
+            }
+            h.Add(_torchOn);
+            h.Add(_torchSwapping);
+            h.Add(_torchSpares);
+            h.Add(Mathf.CeilToInt(_torchCharge * 5f - 0.001f));
+            h.Add(_torchCharge < 0.15f);
+            h.Add(_torchCharge < 0.4f);
+            h.Add(Mathf.FloorToInt(_torchSwapProgress * 5f));
+            h.Add(_companionHeading);
+            h.Add(CompanionScale);
+            h.Add(_companions.Count);
+            foreach (CompanionState m in _companions)
+            {
+                h.Add(m.Name);
+                h.Add(m.Index);
+                h.Add(m.Waiting);
+                h.Add(m.Alive);
+                h.Add(m.Downed);
+                h.Add(Mathf.RoundToInt(m.Health * 344f));
+                h.Add(Mathf.CeilToInt(m.BleedLeft));
+                h.Add(Mathf.RoundToInt(m.Distance));
+                h.Add(m.Distance <= 2f);
+                h.Add(Mathf.RoundToInt(Mathf.RadToDeg(m.Bearing) * 0.5f));   // two degrees: the arrow is 7 px long
+            }
+            return h.ToHashCode();
         }
 
         /// <summary>Backwards-compatible state update signature used by DesertBootstrap until M7.</summary>
@@ -678,9 +818,9 @@ namespace GodotKit
             foreach (Vector2 p in EyeMarks)
             {
                 // an open eye: two lids and a pupil
-                DrawArc(p + new Vector2(0f, 6f), 12f, Mathf.DegToRad(210f), Mathf.DegToRad(330f), 10, red, 2f, true);
-                DrawArc(p - new Vector2(0f, 6f), 12f, Mathf.DegToRad(30f), Mathf.DegToRad(150f), 10, red, 2f, true);
-                DrawCircle(p, 3f, red);
+                this.DrawArcBand(p + new Vector2(0f, 6f), 12f, Mathf.DegToRad(210f), Mathf.DegToRad(330f), red, 2f);
+                this.DrawArcBand(p - new Vector2(0f, 6f), 12f, Mathf.DegToRad(30f), Mathf.DegToRad(150f), red, 2f);
+                this.DrawDisc(p, 3f, red);
             }
         }
 
@@ -692,11 +832,11 @@ namespace GodotKit
                 float a = Mathf.Clamp(_dmgTimers[i] / 0.35f, 0f, 1f);
                 float ang = _dmgAngles[i] - Mathf.Pi * 0.5f;
                 Color col = new Color(HotRed.R, HotRed.G, HotRed.B, a);
-                DrawArc(center, 96f, ang - 0.24f, ang + 0.24f, 12, col, 7.5f, true);
+                this.DrawArcBand(center, 96f, ang - 0.24f, ang + 0.24f, col, 7.5f);
                 Vector2 tip = center + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * 107f;
                 Vector2 side = new Vector2(-Mathf.Sin(ang), Mathf.Cos(ang)) * 6f;
                 Vector2 back = center + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * 96f;
-                DrawColoredPolygon(new[] { tip, back + side, back - side }, col);
+                this.DrawSmallPolygon(new[] { tip, back + side, back - side }, col);
             }
         }
 
@@ -726,7 +866,7 @@ namespace GodotKit
 
             float dotR = _crosshairStyle == 1 ? 2.2f : 1.5f;
             float dotA = _crosshairStyle == 1 ? a : 0.7f * a;
-            DrawCircle(center, dotR, new Color(c.R, c.G, c.B, dotA));
+            this.DrawDisc(center, dotR, new Color(c.R, c.G, c.B, dotA));
         }
 
         private void DrawHitmarker(Vector2 center)
@@ -795,7 +935,7 @@ namespace GodotKit
         {
             if (kind == HudChipKind.Sun)
             {
-                DrawCircle(center, 6.5f, Brass);
+                this.DrawDisc(center, 6.5f, Brass);
                 for (int i = 0; i < 8; i++)
                 {
                     float a = i * Mathf.Tau / 8f;
@@ -805,12 +945,12 @@ namespace GodotKit
             }
             else if (kind == HudChipKind.Dawn)
             {
-                DrawArc(center + new Vector2(0f, 3f), 8f, Mathf.Pi, Mathf.Tau, 16, Brass, 3f, true);
+                this.DrawArcBand(center + new Vector2(0f, 3f), 8f, Mathf.Pi, Mathf.Tau, Brass, 3f);
                 DrawLine(center + new Vector2(-12f, 4f), center + new Vector2(12f, 4f), Brass, 2f);
             }
             else if (kind == HudChipKind.Moon)
             {
-                DrawArc(center, 9f, -0.8f, 3.9f, 18, Brass, 3.2f, true);
+                this.DrawArcBand(center, 9f, -0.8f, 3.9f, Brass, 3.2f);
             }
             else
             {
@@ -821,7 +961,7 @@ namespace GodotKit
                     center + new Vector2(0f, 11f),
                     center + new Vector2(-7f, 2f)
                 };
-                DrawColoredPolygon(flame, Brass);
+                this.DrawSmallPolygon(flame, Brass);
             }
         }
 
@@ -831,17 +971,17 @@ namespace GodotKit
             float outerR = 56f;
 
             // Medallion backing & brass rings
-            DrawCircle(center, outerR + 4f, new Color(0.06f, 0.045f, 0.035f, 0.88f));
-            DrawArc(center, outerR + 1f, 0f, Mathf.Tau, 56, new Color(Brass.R, Brass.G, Brass.B, 0.92f), 2.5f, true);
-            DrawArc(center, outerR - 14f, 0f, Mathf.Tau, 48, new Color(Brass.R, Brass.G, Brass.B, 0.45f), 1.2f, true);
-            DrawCircle(center, outerR - 15f, new Color(0.11f, 0.05f, 0.05f, 0.90f));
+            this.DrawDisc(center, outerR + 4f, new Color(0.06f, 0.045f, 0.035f, 0.88f));
+            this.DrawArcBand(center, outerR + 1f, 0f, Mathf.Tau, new Color(Brass.R, Brass.G, Brass.B, 0.92f), 2.5f);
+            this.DrawArcBand(center, outerR - 14f, 0f, Mathf.Tau, new Color(Brass.R, Brass.G, Brass.B, 0.45f), 1.2f);
+            this.DrawDisc(center, outerR - 15f, new Color(0.11f, 0.05f, 0.05f, 0.90f));
 
             // Damage trail arc
             float trail = Mathf.Max(_trailFrac, _hpFrac);
             if (trail > 0.001f)
             {
-                DrawArc(center, outerR - 7.5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * trail, 48,
-                    new Color(0.86f, 0.30f, 0.20f, 0.85f), 9f, true);
+                this.DrawArcBand(center, outerR - 7.5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * trail,
+                    new Color(0.86f, 0.30f, 0.20f, 0.85f), 9f);
             }
 
             // Active health arc
@@ -850,14 +990,14 @@ namespace GodotKit
             Color hpCol = low ? new Color(HotRed.R, HotRed.G, HotRed.B, breath) : Ink;
             if (_hpFrac > 0.001f)
             {
-                DrawArc(center, outerR - 7.5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * _hpFrac, 48, hpCol, 9f, true);
+                this.DrawArcBand(center, outerR - 7.5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * _hpFrac, hpCol, 9f);
             }
 
             // Outer blue shield arc
             float shieldFrac = Mathf.Clamp(_shield / _maxShield, 0f, 1f);
             if (shieldFrac > 0.001f)
             {
-                DrawArc(center, outerR + 5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * shieldFrac, 48, ShieldBlue, 3.2f, true);
+                this.DrawArcBand(center, outerR + 5f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * shieldFrac, ShieldBlue, 3.2f);
             }
 
             // Cross glyph & HP text
@@ -885,9 +1025,9 @@ namespace GodotKit
             {
                 float x = leftX + 32f + i * 38f;
                 var pk = _perks[i];
-                DrawCircle(new Vector2(x + 14f, y), 14f, new Color(0.07f, 0.055f, 0.045f, 0.9f));
-                DrawArc(new Vector2(x + 14f, y), 14f, 0f, Mathf.Tau, 24, Brass, 1.8f, true);
-                DrawCircle(new Vector2(x + 14f, y), 9f, pk.Color);
+                this.DrawDisc(new Vector2(x + 14f, y), 14f, new Color(0.07f, 0.055f, 0.045f, 0.9f));
+                this.DrawArcBand(new Vector2(x + 14f, y), 14f, 0f, Mathf.Tau, Brass, 1.8f);
+                this.DrawDisc(new Vector2(x + 14f, y), 9f, pk.Color);
                 string shortCode = pk.Label.Length > 2 ? pk.Label[..2].ToUpperInvariant() : pk.Label.ToUpperInvariant();
                 DrawShadowText(new Vector2(x + 2f, y + 4f), shortCode, HorizontalAlignment.Center, 24f, 10, Ink);
             }
@@ -997,11 +1137,11 @@ namespace GodotKit
 
         private void DrawMagicDisc(Vector2 center, string key, float cdFrac, bool ready)
         {
-            DrawCircle(center, 18f, new Color(0.05f, 0.02f, 0.02f, 0.82f));
-            DrawArc(center, 18f, 0f, Mathf.Tau, 24, ready ? Brass : new Color(Brass.R, Brass.G, Brass.B, 0.35f), 2f, true);
+            this.DrawDisc(center, 18f, new Color(0.05f, 0.02f, 0.02f, 0.82f));
+            this.DrawArcBand(center, 18f, 0f, Mathf.Tau, ready ? Brass : new Color(Brass.R, Brass.G, Brass.B, 0.35f), 2f);
             if (cdFrac > 0.005f)
             {
-                DrawArc(center, 15f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * cdFrac, 20, new Color(0f, 0f, 0f, 0.72f), 8f, true);
+                this.DrawArcBand(center, 15f, -Mathf.Pi * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * cdFrac, new Color(0f, 0f, 0f, 0.72f), 8f);
             }
             DrawShadowText(center + new Vector2(-18f, 26f), key, HorizontalAlignment.Center, 36f, 10, Dim);
         }
@@ -1019,7 +1159,7 @@ namespace GodotKit
                 center + new Vector2(0f, r),
                 center + new Vector2(-r * 0.8f, 0f)
             };
-            DrawColoredPolygon(pts, c);
+            this.DrawSmallPolygon(pts, c);
         }
 
         private void DrawResourcesPanel(float rightX)
@@ -1066,7 +1206,7 @@ namespace GodotKit
                 arrowCenter - dir * 3f,
                 arrowCenter - dir * 8f - side * 9f
             };
-            DrawColoredPolygon(tri, Gold);
+            this.DrawSmallPolygon(tri, Gold);
             if (!string.IsNullOrEmpty(_homeText))
                 DrawShadowText(new Vector2(centerX - 180f, 64f), _homeText, HorizontalAlignment.Center, 360f, 13, Gold);
         }

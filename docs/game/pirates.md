@@ -39,6 +39,7 @@ stay as they are.
 | Monaco, Abate, Cardinale | Bucaniere, Capitano, Commodoro |
 | Flagellante, Appestato, Statua | Frustatore, Scorbutico, Polena (a figurehead) |
 | Veglia | Lanterna viva (a ship's lantern) |
+| Occhio | Fregata (a frigatebird) |
 | Biblioteca (perk books) | Cambusa (bottles) |
 | Altar of consecration | The ship's anvil |
 
@@ -89,9 +90,26 @@ to the ground (`Rules/Desert/DesertSkyIslands.cs`, checked by the desert lab; bu
 | Two growths | the palms, coral or mushrooms that the captain's own island does not grow | grade 2 or better, 25 |
 
 * They are blue diamonds on the maps, and 25 seconds into a run a banner says so.
-* Each has its crew, which comes out when a captain draws near up there. Once none of it is left the island is taken and its coins go to
-  the stores; what lies round its chest (wood, steel and the rarer things) can be carried off, and the chest gives a weapon for nothing.
-* Down is by the rope, or by a jump with the wingsuit.
+* Each has its crew, which comes out when a captain draws near up there. Every hand walks a beat of its own on the deck (at most 6 m
+  round where it stands and 2 m inside the coast), and every hand is remembered: one that is killed, or that goes over the side, stays
+  dead until the run ends, and so does the Skull's captain. Once none of the crew is left the island is taken and its coins go to the
+  stores; only then is its hold put out round the chest (wood, steel and the rarer things, to carry off) and does the chest open, giving
+  a weapon for nothing. Before, it says it is the crew's and opens once the island is yours.
+* Swivel guns (*spingarde*) stand on their coasts, pointing out, either side of the one the rope hangs from (which faces the way the
+  captains come): two on the Skull and the Lighthouse, one on the others
+  (`Rules/Desert/DesertSkyIslands.Guns.cs`, `DesertSkyIslandSystem.Guns.cs`). Each has its gunner, a soldier on the Lighthouse and a
+  raider on the others, who never leaves it. A manned gun turns on the nearest player standing 22 to 125 m away in its arc (not on its
+  own deck, and with nothing in the way), lights its fuse (1.4 s of sparks and glow; the first time, a banner: *SPINGARDA!*) and fires
+  a ball at 52 m/s that falls at 7.5 m/s², aimed where the target is going: 24 on a direct hit, 16 within 4.2 m of where it bursts.
+  It reloads in 6 s. With its gunner dead it is silent for good.
+* Beside each island a column of warm air rises from the sand, a whirl of dust at its foot and specks and streaks going up it
+  (`Rules/Desert/DesertSkyIslands.Air.cs`, `DesertSkyIslandSystem.Air.cs`). A wingsuit that circles in it is carried up (within 14 m of
+  its middle, at up to 11 m/s at its heart, as high as 30 m over the deck), so every island can be reached through the air, not only the wreck.
+* Lines join the islands: the shortest set that links them all, each from a boom leaning out over the coast of the higher island down
+  to a post on the deck of the lower. They are ridden as the ropes are, with the harness and its winch, either way. None crosses the
+  way of the island-ship, passes by another island or comes within 10 m of the sand or of what stands on it.
+* Masts, trunks, stems, the lighthouse and the wreck are solid; the camp lamps flicker.
+* Down is by the rope, by a line, or by a jump with the wingsuit.
 * From afar they and the island-ship cast their shadows on the sand (`desert_sand.gdshader`), so that they hang over the desert and do
   not look pasted on the sky.
 * What was taken stays taken until the run ends.
@@ -102,6 +120,9 @@ to the ground (`Rules/Desert/DesertSkyIslands.cs`, checked by the desert lab; bu
   headings speak of the crew and the log book (`DesertMenuArt.cs`, `DesertPirateMenuArt.cs`).
 * Enemies: tricorn, bicorn and bandanas, cutlasses, whips, sashes and epaulettes in place of staffs with crosses, halos and monstrances;
   the surgeon's coat covers the red cross (`DesertEnemyLooks.Pirates.cs`); the Veglia is a brass lantern (`DesertCreatureModels.Pirates.cs`).
+  The flying eye is a frigatebird, the Fregata (`DesertCreatureModels.Frigate.cs`): black, with long wings bent like an M that beat,
+  glide and sweep back for the dive, a forked tail that opens and shuts, and the red pouch of its throat, blown up while it hunts. It
+  drums the pouch as it wakes and as it dies (`AudioSynth.BuildThroatRattleWav`), sheds feathers when hit, and when killed falls to lie on its belly with its wings spread.
 * Furniture: cargo, a lantern on a barrel, a sea chest and a cannon where the churches had pews, candelabra, kneelers and statues; the perk
   books are bottles on barrels; the dungeons' altar is an anvil (`DesertPirateProps.cs`). The closed rooms of the desert's buildings take
   the same pieces, with cargo for the choir stalls and a ship's wheel where the theatre's stage had its eye (`DesertRoomKits.cs`).

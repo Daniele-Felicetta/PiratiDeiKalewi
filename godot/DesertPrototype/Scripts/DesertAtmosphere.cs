@@ -57,6 +57,7 @@ namespace DesertPrototype
         public float VignetteScale { get; set; } = 1f;
         public float BloomScale { get; set; } = 1f;
         public float ShadowRangeScale { get; set; } = 1f;
+        private float _shadowReach = 1f;   // the shared screen's share (SetLightShadows)
         public SkyState SkyState { get; private set; }
         public WeatherState Weather { get; private set; }
         public Grade CurrentGrade { get; private set; }
@@ -125,9 +126,10 @@ namespace DesertPrototype
             SetHour(DesertClock.StartHour);
         }
 
-        /// <summary>A shared screen draws the sun's casters twice instead of four times.</summary>
+        /// <summary>A shared screen draws the sun's casters twice instead of four times, and not as far (SplitLook).</summary>
         public void SetLightShadows(bool light)
         {
+            _shadowReach = PryingEyes.SplitLook.ShadowReach(light);
             if (_skyRig?.SunLight != null)
                 _skyRig.SunLight.DirectionalShadowMode = light ? DirectionalLight3D.ShadowMode.Parallel2Splits : DirectionalLight3D.ShadowMode.Parallel4Splits;
         }
@@ -349,7 +351,7 @@ namespace DesertPrototype
             // Shadow distance hysteresis: 220m outdoors vs 85m indoors
             if (k > 0.9f) _shadowIndoor = true;
             else if (k < 0.5f) _shadowIndoor = false;
-            float targetShadowDist = (_shadowIndoor ? IndoorShadowRange : OutdoorShadowRange) * ShadowRangeScale;
+            float targetShadowDist = (_shadowIndoor ? IndoorShadowRange : OutdoorShadowRange) * ShadowRangeScale * _shadowReach;
 
             // Atmosphere palette + storm dust tint + ice biome mist
             float gain = Mathf.Lerp(1f, DaySkyGain, s.daylight);

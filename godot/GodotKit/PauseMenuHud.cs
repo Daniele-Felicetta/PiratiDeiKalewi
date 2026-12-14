@@ -40,7 +40,7 @@ namespace GodotKit
         public float VerticalFov { get; set; } = 70f;
         public int ShadowQuality { get; set; } = 2;
         public int RenderScalePercent { get; set; } = 100;
-        public int AntiAlias { get; set; } = 2;          // 0 off, 1 FXAA, 2 SMAA
+        public int AntiAlias { get; set; } = 3;          // 0 off, 1 FXAA, 2 SMAA, 3 MSAA 4x
         public bool SplitLight { get; set; } = true;     // a shared screen draws fewer shadows
         public float GrainAmount { get; set; } = 1f;      // multipliers of the grade's own values, as in Unity
         public float VignetteAmount { get; set; } = 1f;

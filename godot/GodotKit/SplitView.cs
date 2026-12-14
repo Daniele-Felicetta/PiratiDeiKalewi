@@ -41,6 +41,8 @@ namespace GodotKit
         [Export] public int OverlayLayer { get; set; } = 2;
 
         public Camera3D Eye(int seat) => _cells[seat].Eye;
+        /// <summary>The viewport a seat's world is drawn into.</summary>
+        public SubViewport View(int seat) => _cells[seat].Viewport;
         /// <summary>The cell's own full-size overlay (a scope mask belongs here).</summary>
         public Control Overlay(int seat) => _cells[seat].Overlay;
         /// <summary>A canvas of about 960x720 or more scaled into the cell: the HUD controls go here.</summary>
@@ -163,6 +165,7 @@ namespace GodotKit
                 Cell c = _cells[i];
                 // the player's picture settings hold in every view
                 if (c.Viewport.ScreenSpaceAA != picture.ScreenSpaceAA) c.Viewport.ScreenSpaceAA = picture.ScreenSpaceAA;
+                if (c.Viewport.Msaa3D != picture.Msaa3D) c.Viewport.Msaa3D = picture.Msaa3D;
                 if (c.Viewport.Scaling3DScale != picture.Scaling3DScale) c.Viewport.Scaling3DScale = picture.Scaling3DScale;
                 Camera3D source = c.Source?.Invoke();
                 if (source == null || !IsInstanceValid(source) || !source.IsInsideTree()) continue;

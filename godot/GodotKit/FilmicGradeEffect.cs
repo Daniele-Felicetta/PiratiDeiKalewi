@@ -7,8 +7,9 @@ namespace GodotKit
     /// Develops the HDR scene before Godot's own post processing: vignette, exposure, contrast around mid grey in a log
     /// space, colour filter, split toning, saturation and the ACES filmic curve. The result is display-linear, so the
     /// environment must use the Linear tonemapper with exposure 1 (its glow then works on the developed image).
-    /// Forward+ only: the compute shader writes the RGBA16F colour buffer in place. That buffer is not writable with MSAA
-    /// on, so smooth the edges with screen-space anti-aliasing instead.
+    /// Forward+ only: the compute shader writes the RGBA16F colour buffer in place, with MSAA on the resolved one. Ask for
+    /// it as <c>GetColorLayer(view, false)</c>: without the second argument the call gives the multisampled buffer, which
+    /// no shader can write (the process dies), and MSAA looked impossible for that.
     /// </summary>
     public partial class FilmicGradeEffect : CompositorEffect
     {
@@ -28,6 +29,7 @@ namespace GodotKit
         {
             _shaderPath = shaderPath;
             EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;
+            AccessResolvedColor = true;
             Set(0f, 0f, 0f, 0f, Colors.White, new Color(0.5f, 0.5f, 0.5f), new Color(0.5f, 0.5f, 0.5f), 0f, 0.4f);
             RenderingServer.CallOnRenderThread(Callable.From(Build));
         }
@@ -123,9 +125,9 @@ namespace GodotKit
             for (uint view = 0; view < views; view++)
             {
                 using var uniform = new RDUniform { UniformType = RenderingDevice.UniformType.Image, Binding = 0 };
-                uniform.AddId(buffers.GetColorLayer(view));
+                uniform.AddId(buffers.GetColorLayer(view, false));
                 Rid set = UniformSetCacheRD.GetCache(_shader, 0, new Godot.Collections.Array<RDUniform> { uniform });
-                if (!set.IsValid) continue;   // a buffer that cannot be written (MSAA): dispatching without it kills the process
+                if (!set.IsValid) continue;   // a buffer that cannot be written: dispatching without it kills the process
 
                 long list = _rd.ComputeListBegin();
                 _rd.ComputeListBindComputePipeline(list, _pipeline);

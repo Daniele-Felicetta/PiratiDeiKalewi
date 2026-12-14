@@ -385,8 +385,8 @@ namespace GodotKit
             Choice(page, "Risoluzione di rendering", new[] { "50%", "60%", "70%", "80%", "90%", "100% (nativa)" },
                 () => (Settings.RenderScalePercent - 50) / 10, i => Settings.RenderScalePercent = 50 + i * 10,
                 "Sotto il 100% il mondo è disegnato più piccolo e ingrandito: più veloce, meno nitido.");
-            Choice(page, "Bordi", new[] { "Come sono", "FXAA", "SMAA" }, () => Settings.AntiAlias, i => Settings.AntiAlias = i,
-                "L'antialiasing toglie le scalette dai bordi.");
+            Choice(page, "Bordi", new[] { "Come sono", "FXAA", "SMAA", "MSAA 4x" }, () => Settings.AntiAlias, i => Settings.AntiAlias = i,
+                "L'antialiasing toglie le scalette dai bordi: MSAA 4x anche dalle cose piccole e lontane, e costa di più.");
             Switch(page, "Con più giocatori", "Grafica piena", "Grafica leggera", () => Settings.SplitLight, on => Settings.SplitLight = on,
                 "A schermo condiviso, la grafica leggera disegna meno ombre.");
             Percent(page, "Grana della pellicola", () => Settings.GrainAmount, v => Settings.GrainAmount = v, "La grana sopra l'immagine.");

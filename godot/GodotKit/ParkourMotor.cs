@@ -41,6 +41,9 @@ namespace GodotKit
         Vector3 WorldOf(Vector3 local);
         bool IsOnDeck(Vector3 world);
         bool TryAimRope(Vector3 origin, Vector3 dir, float range, out float depth, out Vector3 point);
+        /// <summary>Which way along it a push of the stick sends someone facing that way (flat, a unit) with their hands at that
+        /// depth: +1 up (towards depth 0), -1 down. A rope that hangs: as pushed; a line strung across: towards where they look.</summary>
+        int WayAlong(int push, Vector3 facing, float depth) => push;
     }
 
     /// <summary>
@@ -67,7 +70,6 @@ namespace GodotKit
         public const float MantleMax = 1.35f;
         /// <summary>How high an edge is still caught at the end of a grapple's pull.</summary>
         public const float GrappleLedgeReach = 2.8f;
-        private const int MantlePathSteps = 12;
 
         // ---- Slide constants
         public const float SlideSeconds = 0.85f;
@@ -183,6 +185,10 @@ namespace GodotKit
         public bool IsGliding { get; private set; }
         public float WingAmount { get; private set; }
         public float WingBankDeg { get; private set; }
+        /// <summary>The air rising at a point (m/s), for the wingsuit: a glider in it is carried up. Null: still air everywhere.</summary>
+        public Func<Vector3, float> Updraft { get; set; }
+        /// <summary>How fast the air rose under the wingsuit in the last step (m/s); 0 when not gliding.</summary>
+        public float RisingAir { get; private set; }
 
         // ---- Grapple state
         public GrappleHookPhase HookPhase { get; private set; } = GrappleHookPhase.Ready;
@@ -403,6 +409,8 @@ namespace GodotKit
             }
 
             int stick = input.Move.Y > 0.5f ? 1 : (input.Move.Y < -0.5f ? -1 : 0);
+            if (stick != 0)
+                stick = _ropeHost.WayAlong(stick, new Vector3(-Mathf.Sin(playerYawRad), 0f, -Mathf.Cos(playerYawRad)), RopeDepth);
             bool hold = input.CrouchHeld;
             if (_ropeFresh)
             {
@@ -478,6 +486,8 @@ namespace GodotKit
                         using var ray = PhysicsRayQueryParameters3D.Create(
                             body.GlobalPosition + Vector3.Up * 2f,
                             body.GlobalPosition + Vector3.Down * 2.5f);
+                        // not the climber's own body: from over the head the ray met its top and stood it on itself
+                        ray.Exclude = new Godot.Collections.Array<Rid> { body.GetRid() };
                         var hit = space.IntersectRay(ray);
                         if (hit.Count > 0 && hit.TryGetValue("position", out Variant pv))
                         {
@@ -1509,6 +1519,7 @@ namespace GodotKit
             if (!IsGliding)
             {
                 WingBankDeg = Mathf.MoveToward(WingBankDeg, 0f, 40f * dt);
+                RisingAir = 0f;
                 return false;
             }
 
@@ -1529,7 +1540,9 @@ namespace GodotKit
             float descent = Mathf.Lerp(3.7f, 9.2f, dive) - 2.8f * lift + Mathf.Abs(WingBankDeg) * 0.040f;
 
             horiz = horiz.MoveToward(_wingHeading * targetSpeed, (flare > 0f ? 10f : 16f) * dt);
-            float vert = Mathf.Lerp(body.Velocity.Y, -descent, 1f - Mathf.Exp(-7f * dt));
+            // warm air rising (a column beside an island) carries the suit up, softly, as air does
+            RisingAir = Updraft?.Invoke(body.GlobalPosition) ?? 0f;
+            float vert = Mathf.Lerp(body.Velocity.Y, RisingAir - descent, 1f - Mathf.Exp(-(RisingAir > 0f ? 2.6f : 7f) * dt));
             body.Velocity = new Vector3(horiz.X, vert, horiz.Z);
             body.MoveAndSlide();
 
@@ -1551,6 +1564,7 @@ namespace GodotKit
             if (IsGliding)
                 OnGlideChanged?.Invoke(false, 0f);
             IsGliding = false;
+            RisingAir = 0f;
             _wingHold = 0f;
         }
 
