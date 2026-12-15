@@ -15,6 +15,7 @@
     <Compile Include="GroundChecks.cs" />
     <Compile Include="BuildingChecks.cs" />
     <Compile Include="FacadeChecks.cs" />
+    <Compile Include="ShipChecks.cs" />
     <Compile Include="../../godot/Rules/Plan/PlanTypes.cs" />
     <Compile Include="../../godot/Rules/Plan/HubPlan.cs" />
     <Compile Include="../../godot/Rules/Plan/PlanGen.cs" />
@@ -54,6 +55,9 @@
     <Compile Include="../../godot/Rules/Desert/DesertSkyIslands.cs" />
     <Compile Include="../../godot/Rules/Desert/DesertSkyIslands.Air.cs" />
     <Compile Include="../../godot/Rules/Desert/DesertSkyIslands.Guns.cs" />
+    <Compile Include="../../godot/Rules/Desert/DesertSkyShips.cs" />
+    <Compile Include="../../godot/Rules/Desert/DesertSkyShips.Voyage.cs" />
+    <Compile Include="../../godot/Rules/Desert/DesertSkyShips.Rock.cs" />
     <Compile Include="../../godot/Rules/Editions/Edition.cs" />
     <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
   </ItemGroup>

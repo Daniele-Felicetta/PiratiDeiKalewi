@@ -388,6 +388,15 @@ namespace PryingEyes.Cattedrale
             ["Flagellante"] = new Coppia { comuni = T(0.26, E(Risorse.Legno, 5, 1, 2), E(Risorse.Ossa, 5)), rare = T(0.06, E(Risorse.Sangue, 1)) },
             ["Statua"] = new Coppia { comuni = T(0.75, E(Risorse.Acciaio, 5, 3, 5), E(Risorse.Ossa, 5, 3, 5)), rare = T(0.15, E(Risorse.Brace, 5), E(Risorse.Cuori, 5)) },
             ["Cardinale"] = new Coppia { comuni = T(1.0, E(Risorse.Ossa, 3, 6, 10), E(Risorse.Legno, 3, 6, 10), E(Risorse.Acciaio, 3, 6, 10)), rare = T(1.0, E(Risorse.Brace, 1, 1, 2), E(Risorse.Cuori, 1, 1, 2), E(Risorse.Sangue, 1, 1, 2)) },
+            // Pirati dei Kalewi's own (Rules/Combat/Corsairs.cs): the shark's teeth, the bones of the drowned, the crew's iron and powder
+            ["Squalo"] = new Coppia { comuni = T(0.55, E(Risorse.Ossa, 1, 2, 3)), rare = T(0.08, E(Risorse.Sangue, 5), E(Risorse.Cuori, 3)) },
+            ["Arpioniere"] = new Coppia { comuni = T(0.40, E(Risorse.Acciaio, 5, 1, 2), E(Risorse.Legno, 5, 1, 2)), rare = T(0.06, E(Risorse.Cuori, 1)) },
+            ["Granatiere"] = new Coppia { comuni = T(0.40, E(Risorse.Acciaio, 6, 1, 2), E(Risorse.Legno, 3)), rare = T(0.07, E(Risorse.Brace, 1)) },
+            ["Barilotto"] = new Coppia { comuni = T(0.30, E(Risorse.Legno, 1, 1, 2)), rare = T(0.06, E(Risorse.Brace, 1)) },
+            ["Arrembatore"] = new Coppia { comuni = T(0.30, E(Risorse.Acciaio, 5, 1, 2), E(Risorse.Ossa, 4)), rare = T(0.04, E(Risorse.Sangue, 4), E(Risorse.Cuori, 3)) },
+            ["Naufrago"] = new Coppia { comuni = T(0.25, E(Risorse.Ossa, 1, 1, 2)), rare = T(0.03, E(Risorse.Cuori, 1)) },
+            ["Alatore"] = new Coppia { comuni = T(0.35, E(Risorse.Legno, 4, 1, 2), E(Risorse.Acciaio, 2)), rare = T(0.03, E(Risorse.Sangue, 1)) },
+            ["Pappagallo"] = new Coppia { comuni = T(0.15, E(Risorse.Ossa, 1)), rare = T(0.05, E(Risorse.Sangue, 1)) },
             // the people with guns (Rules/Combat): what they carry is wood and steel more than bones; a tower's sniper is worth the climb
             ["Predone"] = new Coppia { comuni = T(0.30, E(Risorse.Legno, 5, 1, 2), E(Risorse.Acciaio, 3), E(Risorse.Ossa, 2, 1, 2)), rare = T(0.03, E(Risorse.Sangue, 3), E(Risorse.Brace, 2), E(Risorse.Cuori, 2)) },
             ["Soldato"] = new Coppia { comuni = T(0.38, E(Risorse.Acciaio, 7, 1, 2), E(Risorse.Legno, 2), E(Risorse.Ossa, 2, 1, 2)), rare = T(0.05, E(Risorse.Brace, 4), E(Risorse.Cuori, 3), E(Risorse.Sangue, 2)) },

@@ -7,7 +7,8 @@ using System.Text.Json;
 using PryingEyes.Combat;
 
 // The rules of the gunmen, outside Unity: what the raiders and the soldiers carry (Rules/Combat/Gunmen.cs), how they aim, hit and take turns
-// (Marksmanship.cs), and the snipers of the desert towers (Sniping.cs). They are compiled from the files the game compiles, never from copies; the
+// (Marksmanship.cs), the snipers of the desert towers (Sniping.cs), and Pirati dei Kalewi's own enemies (Corsairs.cs: who replaces which old
+// kind, the bombs' arc, the blasts, the harpoon's haul, the drowned getting up). They are compiled from the files the game compiles, never from copies; the
 // weapon ids are checked against the game's weapon catalogue. The statistical checks fire thousands of shots with a fixed seed. What needs the engine
 // (bodies, walls, effects, the posts on a real tower) stays with the in-player checks.
 // Usage: dotnet run -c Release -- <weapons.json> [report.json]
@@ -54,11 +55,78 @@ static class Program
         subject = "turns"; TurnChecks(); Block("turns");
         subject = "sniper"; SniperChecks(); Block("sniper");
         subject = "towers"; TowerChecks(); Block("towers");
+        subject = "corsairs"; CorsairChecks(); Block("corsairs");
         var report = new { schemaVersion = 1, operation = "combat.rules", ok, findings };
         if (args.Length > 1) File.WriteAllText(args[1], JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine((ok ? "PASS: " : "FAIL: ") + checks + " assertions; gunmen arms, spawn mix, aim, turns, snipers and tower posts.");
+        Console.WriteLine((ok ? "PASS: " : "FAIL: ") + checks + " assertions; gunmen arms, spawn mix, aim, turns, snipers, tower posts and the corsairs.");
         Console.WriteLine(ok ? "COMBAT_RULES_PASS" : "COMBAT_RULES_FAIL");
         return ok ? 0 : 1;
+    }
+
+    // ------------------------------------------------------------------ Pirati dei Kalewi's own enemies (Corsairs.cs)
+    static void CorsairChecks()
+    {
+        var rolls = Enumerable.Range(0, 100).Select(i => i / 100.0).ToArray();
+        Check(Corsairs.OldKinds.All(k => rolls.All(r => Corsairs.IsCorsair(Corsairs.Recast(k, true, r)) && Corsairs.IsCorsair(Corsairs.Recast(k, false, r)))),
+            "Every old kind comes as one of the corsairs, on the sand and off it");
+        Check(Corsairs.Recast("Cardinale", true, 0.5) == "Cardinale" && Corsairs.Recast("Soldato", true, 0.5) == "Soldato", "The boss and the gunmen stay what they are");
+        Check(Corsairs.Kinds.All(k => Corsairs.Recast(k, true, 0.3) == k), "A corsair is never recast");
+        Check(Corsairs.OldKinds.All(k => rolls.All(r => Corsairs.Recast(k, false, r) != Corsairs.Shark)), "The shark swims only in open sand");
+        Check(Corsairs.Kinds.All(c => Corsairs.OldKinds.Any(k => rolls.Any(r => Corsairs.Recast(k, true, r) == c))), "Every corsair comes in place of some old kind");
+        Check(Corsairs.OldKinds.Where(k => k is "Occhio" or "Veglia" or "Medusa").All(k => Corsairs.Flies(Corsairs.Recast(k, false, 0.5))), "What flew still flies");
+
+        // the bombs land where they are thrown, close in or far out, uphill or down
+        const float g = 18f;
+        bool lands = true;
+        foreach (float d in new[] { 3f, 8f, 14f, 20f })
+            foreach (float dy in new[] { -3f, 0f, 2.5f })
+            {
+                float t = Corsairs.LobTime(d);
+                Corsairs.LobVelocity(d * 0.6f, dy, d * 0.8f, t, g, out float vx, out float vy, out float vz);
+                float x = 0f, y = 0f, z = 0f, vY = vy;
+                const int steps = 2000;
+                for (int i = 0; i < steps; i++) { float dt = t / steps; x += vx * dt; z += vz * dt; y += (vY - 0.5f * g * dt) * dt; vY -= g * dt; }
+                lands &= Math.Abs(x - d * 0.6f) < 0.01f && Math.Abs(z - d * 0.8f) < 0.01f && Math.Abs(y - dy) < 0.02f;
+            }
+        Check(lands, "A lobbed bomb lands on the spot it was thrown at");
+        Check(Enumerable.Range(1, 40).All(d => Corsairs.LobTime(d) >= Corsairs.LobTime(d - 1)) && Corsairs.LobTime(0f) >= 0.6f && Corsairs.LobTime(100f) <= 1.4f,
+            "A longer throw flies longer, between six tenths of a second and a second and a half");
+        Check(Corsairs.BombFuse - Corsairs.LobTime(Corsairs.HarpoonRange) >= 0.6f, "A bomb that has landed still gives six tenths of a second to run",
+            $"{Corsairs.BombFuse - Corsairs.LobTime(Corsairs.HarpoonRange):0.00} s");
+
+        // from a ship's rail: tossed out, not hurled down, and with time to run once it lands
+        bool fromAbove = true;
+        foreach (float drop in new[] { 10f, 30f, 60f })
+            foreach (float d in new[] { 5f, 20f, 40f })
+            {
+                float t = Corsairs.LobTime(d, drop, g);
+                Corsairs.LobVelocity(d, -drop, 0f, t, g, out _, out float vy, out _);
+                fromAbove &= vy > -0.6f * MathF.Sqrt(2f * g * drop) && Corsairs.FuseFor(t) - t >= 0.6f;
+            }
+        Check(fromAbove, "A bomb thrown down from a ship is tossed out, not hurled, and still gives time to run");
+        Check(Corsairs.IsCorsair(Corsairs.Hauler) && !Corsairs.Kinds.Contains(Corsairs.Hauler)
+              && Corsairs.OldKinds.All(k => rolls.All(r => Corsairs.Recast(k, true, r) != Corsairs.Hauler)), "The haulers come only with their ships");
+
+        // blasts
+        Check(Corsairs.Falloff(40f, 10f, 0f, 3.8f) == 40f && Near(Corsairs.Falloff(40f, 10f, 3.8f, 3.8f), 10f) && Corsairs.Falloff(40f, 10f, 3.9f, 3.8f) == 0f,
+            "A blast does all of it at its heart, the least at its edge and nothing past it");
+        Check(Enumerable.Range(0, 38).All(i => Corsairs.Falloff(58f, 14f, i * 0.1f, 4.5f) >= Corsairs.Falloff(58f, 14f, (i + 1) * 0.1f, 4.5f)), "A blast weakens with distance");
+        Check(Corsairs.KegNear * 1.5f < 100f && Corsairs.BombNear * 1.5f < 75f, "Neither a keg nor a bomb kills from full health, even at the heart of it");
+        Check(Corsairs.KegOnCrew > Corsairs.KegNear && Corsairs.BombOnCrew > Corsairs.BombNear, "A blast hurts the crew worse than the player: luring them in pays");
+        Check(Corsairs.KegFuse >= 0.6f && Corsairs.KegLight * 1.0f < Corsairs.KegRadius, "The keg is lit close enough to hurt, with time enough to dodge it");
+
+        // the harpoon
+        Check(Corsairs.HarpoonWindup >= 0.6f, "The harpoon is drawn back for more than half a second before it flies");
+        Check(Corsairs.HaulSpeed * Corsairs.HaulTime <= 5f && Corsairs.HaulFor(Corsairs.HaulStop) == 0f && Corsairs.HaulFor(Corsairs.HarpoonRange) == Corsairs.HaulTime,
+            "The haul pulls at most five metres and never right onto the harpooner");
+        Check(Corsairs.HarpoonDamage * 1.5f < 25f, "The harpoon's sting is light: the danger is where it pulls you");
+
+        // the drowned
+        Check(Corsairs.GetsUp(false, false, false, false, 0) && Corsairs.GetsUp(false, false, false, false, Corsairs.MostRevives - 1), "Bones shot in the body get up again");
+        Check(!Corsairs.GetsUp(true, false, false, false, 0) && !Corsairs.GetsUp(false, true, false, false, 0) && !Corsairs.GetsUp(false, false, true, false, 0)
+              && !Corsairs.GetsUp(false, false, false, true, 0), "The skull, a blast, a blade or a spell put them down for good");
+        Check(!Corsairs.GetsUp(false, false, false, false, Corsairs.MostRevives), "They get up only so many times");
+        Check(Corsairs.ReviveDelay >= 3f && Corsairs.ReviveHealth <= 0.5f, "A heap of bones gives time to finish it, and gets up weaker");
     }
 
     // ------------------------------------------------------------------ what they carry

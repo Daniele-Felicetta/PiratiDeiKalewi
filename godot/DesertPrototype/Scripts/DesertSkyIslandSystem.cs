@@ -41,9 +41,13 @@ namespace DesertPrototype
         /// <summary>The mark of an island's n-th gunner, once fallen.</summary>
         public static long GunnerMemory(Isle plan, int n) => Memory(plan, GunnerSlot + n);
 
-        public void Build(int seed, int growth, Material rock)
+        /// <summary>The islands of a world. <paramref name="anchored"/>: the five anchored islands too (the first tries at
+        /// islands in the sky, before the ships; nothing builds them any more but the old self-checks).</summary>
+        public void Build(int seed, int growth, Material rock, bool anchored = false)
         {
-            Isle[] plans = DesertSkyIslands.Place(seed, growth);
+            _worldSeed = seed == 0 ? 1 : seed;
+            _rockMat = rock;
+            Isle[] plans = anchored ? DesertSkyIslands.Place(seed, growth) : Array.Empty<Isle>();
             _thermals = DesertSkyIslands.Thermals(plans);
             _linePlans = DesertSkyIslands.Lines(plans);
             foreach (Isle plan in plans)
@@ -59,6 +63,7 @@ namespace DesertPrototype
 
         public void Tick(float dt, float night)
         {
+            TickShips(dt);
             foreach (SkyIsle isle in _isles) isle.Animate(dt, night);
             TickAir(dt);
             if (Enemies == null) return;
@@ -67,7 +72,11 @@ namespace DesertPrototype
             _look -= dt;
             if (_look > 0f) return;
             _look = 0.25f;
-            foreach (SkyIsle isle in _isles) Keep(isle);
+            foreach (SkyIsle isle in _isles.ToArray())
+            {
+                if (isle is SkyShip ship) KeepShip(ship);
+                else Keep(isle);
+            }
             AimGuns();
             LookAtAir();
         }
@@ -76,7 +85,7 @@ namespace DesertPrototype
         /// island: nobody looks for what they do not know is there.</summary>
         private void Announce(float dt)
         {
-            if (_announceIn <= 0f || _isles.Count == 0) return;
+            if (_announceIn <= 0f || _isles.Count == 0 || _isles[0] is SkyShip) return;
             _announceIn -= dt;
             if (_announceIn > 0f) return;
             Isle wreck = _isles[0].Plan;
@@ -92,12 +101,14 @@ namespace DesertPrototype
         public void Unman()
         {
             foreach (SkyIsle isle in _isles) isle.Manned = false;
+            UnmanShips();
             StandDown();
         }
 
-        /// <summary>A new run: nothing is taken yet, the chests are shut.</summary>
+        /// <summary>A new run: nothing is taken yet, the chests are shut, no ship is about.</summary>
         public void Reset()
         {
+            ResetShips();
             _announceIn = AnnounceAfter;
             _toldOfAir.Clear();
             _toldOfGuns.Clear();
@@ -253,16 +264,17 @@ namespace DesertPrototype
         {
             SkyIsle isle = Under(p);
             if (isle == null) return null;
-            string way = "per scendere: la corda, o salta e tieni premuto salto (tuta alare)";
+            string way = isle is SkyShip ? "per scendere: la cima a poppa del ponte dei cannoni, o salta e tieni premuto salto (tuta alare)"
+                : "per scendere: la corda, o salta e tieni premuto salto (tuta alare)";
             string crew = IsTaken(isle.Plan) ? "è tua" : !isle.Manned ? "la ciurma ti aspetta"
                 : isle.Left == 1 ? "della ciurma ne resta uno" : $"ciurma rimasta: {isle.Left}";
             return $"{isle.Plan.name}: {crew}  ·  {way}";
         }
 
-        /// <summary>One of the islands, with its rope.</summary>
-        public sealed partial class SkyIsle : Node3D, IRopeHost
+        /// <summary>One of the islands, with its rope. An island-ship is one that sails (<see cref="SkyShip"/>).</summary>
+        public partial class SkyIsle : Node3D, IRopeHost
         {
-            private const int Segments = 24;
+            protected const int Segments = 24;
 
             public Isle Plan;
             /// <summary>Its crew is out, and how many of it are left.</summary>
@@ -274,7 +286,7 @@ namespace DesertPrototype
             private readonly List<MeshInstance3D> _rope = new(Segments);
             private readonly List<(OmniLight3D light, float day, float night, float flicker)> _lamps = new();
             private Node3D _beam;
-            private float _clock;
+            protected float _clock;
 
             /// <summary>A light of the island, brighter at night; a fire's flickers by as much as 'flicker' of it.</summary>
             public void Lamp(Vector3 at, Color colour, float range, float day, float night, float flicker = 0f)
@@ -306,7 +318,7 @@ namespace DesertPrototype
                 }
             }
 
-            public void Animate(float dt, float night)
+            public virtual void Animate(float dt, float night)
             {
                 _clock += Mathf.Min(dt, 0.1f);
                 for (int i = 0; i < _lamps.Count; i++)
@@ -326,24 +338,26 @@ namespace DesertPrototype
                     _rope[i].GlobalTransform = SkyLine.Piece(RopePointAt(top * i / Segments), RopePointAt(top * (i + 1) / Segments));
             }
 
-            public Vector3 WorldOf(Vector3 local) => GlobalPosition + local;
-            public Vector3 LocalOf(Vector3 world) => world - GlobalPosition;
+            /// <summary>The island's frame: a ship turns as it sails.</summary>
+            public Vector3 WorldOf(Vector3 local) => GlobalTransform * local;
+            public Vector3 LocalOf(Vector3 world) => GlobalTransform.AffineInverse() * world;
 
-            public bool IsOnDeck(Vector3 world)
+            /// <summary>On it: on the deck or over it (a ship's lower floors too).</summary>
+            public virtual bool IsOnDeck(Vector3 world)
             {
                 Vector3 local = LocalOf(world);
                 return local.Y > -1.5f && local.Y < 30f && DesertSkyIslands.Inside(Plan, local.X, local.Z) > -1.5f;
             }
 
-            public Vector3 RopeTop => WorldOf(new Vector3(Plan.outX * (Plan.edge + DesertSkyIslands.RopeOut),
+            public virtual Vector3 RopeTop => WorldOf(new Vector3(Plan.outX * (Plan.edge + DesertSkyIslands.RopeOut),
                 DesertSkyIslands.RopeTopHeight, Plan.outZ * (Plan.edge + DesertSkyIslands.RopeOut)));
 
-            public float RopeLength => Plan.RopeLength;
+            public virtual float RopeLength => Plan.RopeLength;
             public float HandsAboveFeet => 1.85f;
             public float RopeLowestHands => Mathf.Max(0.6f, RopeLength - (HandsAboveFeet - 0.12f));
-            public float RopeDeckHands => DesertSkyIslands.RopeTopHeight - HandsAboveFeet - DesertIsland.DeckY;
+            public virtual float RopeDeckHands => DesertSkyIslands.RopeTopHeight - HandsAboveFeet - DesertIsland.DeckY;
 
-            public Vector3 LandingWorldPos
+            public virtual Vector3 LandingWorldPos
             {
                 get
                 {
@@ -352,12 +366,16 @@ namespace DesertPrototype
                 }
             }
 
+            /// <summary>How far the foot of the rope trails behind (m/s of the island's own way, along its +z).</summary>
+            protected virtual float RopeDrag => 0f;
+
             public Vector3 RopePointAt(float depth)
             {
                 float d = Mathf.Clamp(depth, 0f, RopeLength);
-                DesertIsland.RopeSway(d / RopeLength, _clock + Plan.index * 3.7f, 0f, out float dx, out float dz);
+                DesertIsland.RopeSway(d / Mathf.Max(1f, RopeLength), _clock + Plan.index * 3.7f, RopeDrag, out float dx, out float dz);
                 Vector3 top = RopeTop;
-                return new Vector3(top.X + dx, top.Y - d, top.Z + dz);
+                Vector3 sway = GlobalBasis.Orthonormalized() * new Vector3(dx, 0f, dz);
+                return new Vector3(top.X + sway.X, top.Y - d, top.Z + sway.Z);
             }
 
             public bool TryAimRope(Vector3 origin, Vector3 dir, float range, out float depth, out Vector3 point)

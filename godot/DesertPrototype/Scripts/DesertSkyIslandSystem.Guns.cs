@@ -19,7 +19,7 @@ namespace DesertPrototype
         private readonly HashSet<int> _toldOfGuns = new();
         private static Material _bronze, _ironMat, _smokeMat, _sparkMat, _dustMat;
 
-        public sealed partial class SkyIsle
+        public partial class SkyIsle
         {
             public Gun[] GunPlans = Array.Empty<Gun>();
             public readonly List<SkyGun> Cannons = new();
@@ -66,7 +66,7 @@ namespace DesertPrototype
         {
             Vector3 muzzle = gun.Pivot, chest = who.Position() + Vector3.Up * (who.Height() * 0.55f), to = chest - muzzle;
             bool reach = DesertSkyIslands.Elevation(new Vector2(to.X, to.Z).Length(), to.Y, out float pitch);
-            Vector3 post = isle.WorldOf(new Vector3(gun.Plan.GunnerX, DesertIsland.DeckY, gun.Plan.GunnerZ));
+            Vector3 post = isle.WorldOf(new Vector3(gun.Plan.GunnerX, gun.Plan.y, gun.Plan.GunnerZ));
             EnemyRig nearest = Enemies.NearestGuard(Unit(isle.Plan), post);
             string gunner = nearest == null ? "none" : $"{nearest.GlobalPosition.DistanceTo(post):F1} m off ({(nearest.GlobalPosition - post).Round()}, {(nearest.IsDormant ? "asleep" : "awake")})";
             return $"manned {isle.Manned}, taken {IsTaken(isle.Plan)}, crew {isle.Left}, gunner {GunnerAt(isle, gun)} {gunner}, "
@@ -95,13 +95,13 @@ namespace DesertPrototype
 
         /// <summary>Is its gunner (or another of the crew) by the gun?</summary>
         private bool GunnerAt(SkyIsle isle, SkyGun gun) =>
-            Enemies.GuardNear(Unit(isle.Plan), isle.WorldOf(new Vector3(gun.Plan.GunnerX, DesertIsland.DeckY, gun.Plan.GunnerZ)), 3.5f);
+            Enemies.GuardNear(Unit(isle.Plan), isle.WorldOf(new Vector3(gun.Plan.GunnerX, gun.Plan.y, gun.Plan.GunnerZ)), 3.5f);
 
         /// <summary>The nearest player in the air within the gun's reach, in its arc and in sight.</summary>
         private DesertTarget PickTarget(SkyIsle isle, SkyGun gun)
         {
             Vector3 muzzle = gun.Pivot;
-            var outwards = new Vector3(gun.Plan.outX, 0f, gun.Plan.outZ);
+            var outwards = isle.GlobalBasis.Orthonormalized() * new Vector3(gun.Plan.outX, 0f, gun.Plan.outZ);
             DesertTarget best = null;
             float nearest = float.MaxValue;
             foreach (DesertTarget who in Enemies.Party)
@@ -176,8 +176,8 @@ namespace DesertPrototype
                         gun.Light();
                         Enemies.OnPlaySound?.Invoke("magia_scintille", gun.Pivot, 0.55f, 0.62f);
                         if (_toldOfGuns.Add(target.Seat))
-                            OnBanner?.Invoke(target.Seat, "SPINGARDA!",
-                                "Un'isola ti ha nel mirino. Quando vedi la miccia accesa cambia strada; senza il suo artigliere tace.");
+                            OnBanner?.Invoke(target.Seat, "SPINGARDA!", (isle is SkyShip ? "Una nave" : "Un'isola") +
+                                " ti ha nel mirino. Quando vedi la miccia accesa cambia strada; senza il suo artigliere tace.");
                     }
                     gun.Animate(dt);
                 }

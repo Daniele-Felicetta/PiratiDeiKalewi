@@ -286,6 +286,11 @@ namespace PryingEyes
             { "Appestato", "Scorbutico" },
             { "Statua", "Polena" },
             { "Occhio", "Fregata" },
+            // the edition's own (Rules/Combat/Corsairs.cs); Arpioniere, Granatiere and Arrembatore read as they are
+            { "Squalo", "Squalo delle dune" },
+            { "Naufrago", "Naufrago delle sabbie" },
+            { "Barilotto", "Barilotto di polvere" },
+            { "Pappagallo", "Pappagallo vedetta" },
 
             // ------------------------------------------------ medals and drops
             { "Mira divina", "Mira da fuoriclasse" },

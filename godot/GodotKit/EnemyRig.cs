@@ -15,7 +15,24 @@ namespace GodotKit
         BossCaster = 6,
         Caster = 7,
         /// <summary>A flyer that keeps its distance and shoots a charged bolt.</summary>
-        Marksman = 8
+        Marksman = 8,
+        /// <summary>Swims under the ground (out of reach of bullets), circles its quarry and breaches at it (EnemyRig.Tricks).</summary>
+        Burrower = 9,
+        /// <summary>Throws a hooked line from mid range and hauls its quarry in.</summary>
+        Harpooner = 10,
+        /// <summary>Keeps its distance and lobs bombs.</summary>
+        Lobber = 11,
+        /// <summary>Runs in with a charge it lights close by; the charge goes off when it dies too.</summary>
+        Bomber = 12,
+        /// <summary>A walker whose blow comes in several strikes; it may come down a rope from the sky.</summary>
+        Boarder = 13,
+        /// <summary>A walker that falls apart when killed and gets up again, unless what killed it was final.</summary>
+        Reviver = 14,
+        /// <summary>A flyer that circles high over its quarry, cries it out, and now and then dives at it.</summary>
+        Lookout = 15,
+        /// <summary>Walks where the game puts it, pulling a line; let go of when hurt or come at close, it fights, and it takes
+        /// the line up again once its quarry is gone.</summary>
+        Hauler = 16
     }
 
     /// <summary>What a bullet throws out of a creature it strikes (drawn by HitscanShooter through ImpactFx): blood, wood
@@ -294,6 +311,7 @@ namespace GodotKit
                 Position = _headCentre
             });
             Phase = GD.Randf() * 10f;
+            SetUpPack();
             _leapCooldown = GD.Randf() * 0.35f;
 
             _visualRoot = new Node3D { Name = "VisualRoot", Scale = Handedness.Mirror };
@@ -442,6 +460,22 @@ namespace GodotKit
 
         private void Mark() => _look ??= AfflictionLook.Attach(this, Ill, _visualRoot, _centreY);
 
+        /// <summary>Moved along with what it stands on (a ship that sails and turns): the body, where it rests and walks to,
+        /// the bounds of its home and, if it is falling dead, the floor it falls to.</summary>
+        public void Carry(Transform3D move)
+        {
+            Vector3 was = GlobalPosition;
+            GlobalPosition = move * was;
+            _homePos = move * _homePos;
+            _patrolGoal = move * _patrolGoal;
+            if (_dying && !float.IsInfinity(_floorY)) _floorY += GlobalPosition.Y - was.Y;
+            if (!HasHomeBounds) return;
+            var middle = new Vector3((HomeMinXZ.X + HomeMaxXZ.X) * 0.5f, was.Y, (HomeMinXZ.Y + HomeMaxXZ.Y) * 0.5f);
+            Vector3 d = move * middle - middle;
+            HomeMinXZ += new Vector2(d.X, d.Z);
+            HomeMaxXZ += new Vector2(d.X, d.Z);
+        }
+
         /// <summary>Shoves it along: it slides on and soon stops.</summary>
         public void Push(Vector3 velocity)
         {
@@ -472,8 +506,12 @@ namespace GodotKit
         }
 
         /// <summary>A blade's blow: a stone body barely chips (<see cref="MeleeResistance"/>).</summary>
-        public void TakeMelee(float amount, Vector3 hitPoint, Vector3 hitDir) =>
+        public void TakeMelee(float amount, Vector3 hitPoint, Vector3 hitDir)
+        {
+            _bladeBlow = true;
             Hurt(amount, false, hitPoint, hitDir, false, MeleeResistance > 0f ? MeleeResistance : DamageResistance);
+            _bladeBlow = false;
+        }
 
         public void TakeDamage(float amount, bool isHeadshot, Vector3 hitPoint, Vector3 hitDir, bool isBlast = false) =>
             Hurt(amount, isHeadshot, hitPoint, hitDir, isBlast, DamageResistance);
@@ -481,7 +519,10 @@ namespace GodotKit
         private void Hurt(float amount, bool isHeadshot, Vector3 hitPoint, Vector3 hitDir, bool isBlast, float resistance)
         {
             if (_dying) return;
+            if (Buried && !isBlast) return;   // under the ground only a blast reaches it
             if (IsDormant) WakeUp();
+            if (Behavior == EnemyBehaviorKind.Hauler && Hauling) _provoked = true;
+            if (FinishFallen(amount, isHeadshot, hitPoint, hitDir, isBlast)) return;
 
             float scale = resistance * (Ill.Corroded ? 1.30f : 1f);
             float dmg = amount * scale;
@@ -501,6 +542,12 @@ namespace GodotKit
                 _shaken = 1f;
                 if (Behavior == EnemyBehaviorKind.Gunman && _gunState == 1)
                     _gunTimer += 0.15f;
+            }
+
+            if (Health <= 0f && TryFallApart(isHeadshot, isBlast))
+            {
+                OnDamaged?.Invoke(this, dmg, isHeadshot, hitPoint);
+                return;
             }
 
             OnDamaged?.Invoke(this, dmg, isHeadshot, hitPoint);
@@ -549,6 +596,12 @@ namespace GodotKit
                 _bursted = true;
                 OnPlagueBurst?.Invoke(this, GlobalPosition + Vector3.Up);
             }
+            if (Behavior == EnemyBehaviorKind.Bomber && !_bursted)
+            {
+                _bursted = true;
+                OnBlast?.Invoke(this, AimPoint);
+            }
+            EndTricks();
 
             if (_ringTelegraph != null)
             {
@@ -645,6 +698,8 @@ namespace GodotKit
             float dist = flatToTarget.Length();
 
             if (!IsAwake && dist <= AggroRange) WakeUp();
+            if (IsAwake) TrackQuarry(target, dt);
+            else _quarryKnown = false;
 
             if (_strikeTimer >= 0f) StepStrike(dt, toTarget, flatToTarget, dist);
 
@@ -697,8 +752,24 @@ namespace GodotKit
 
             if (!IsAwake || IsDormant)
             {
-                // Dormant patrol around home area
-                StepDormantPatrol(dt, ref vel, effSpeed * 0.42f);
+                // Dormant patrol around home area (the buried bones wait where they lie; the swimmer patrols under the sand;
+                // a hauler keeps hauling)
+                if (Behavior == EnemyBehaviorKind.Hauler && Hauling)
+                    StepHauler(dt, ref vel, toTarget, float.MaxValue, effSpeed);
+                else if (Behavior == EnemyBehaviorKind.Reviver)
+                {
+                    vel.X = vel.Z = 0f;
+                    SetBuried(_emerge < 0f);
+                }
+                else
+                {
+                    if (Behavior == EnemyBehaviorKind.Burrower) SetBuried(true);
+                    StepDormantPatrol(dt, ref vel, effSpeed * 0.42f);
+                }
+            }
+            else if (StepTrick(dt, ref vel, target, toTarget, flatToTarget, dist, effSpeed))
+            {
+                if (_dying) return;
             }
             else if (IsFlying)
             {
@@ -728,17 +799,29 @@ namespace GodotKit
             {
                 float reach = MeleeReach > 0f ? MeleeReach : AttackRange;
                 Vector3 toward = dist > 0.01f ? flatToTarget / dist : -Basis.Z;
-                if (dist > AttackRange)
+                bool waiting = _unreachable && new Vector2(_pathEnd.X - GlobalPosition.X, _pathEnd.Z - GlobalPosition.Z).Length() < 1.5f;
+                if (dist > AttackRange && !waiting)
                 {
-                    Vector3 moveDir = ComputeMoveDirection(target, flatToTarget, dist, dt);
-                    vel.X = moveDir.X * effSpeed;
-                    vel.Z = moveDir.Z * effSpeed;
+                    // the last few metres to a quarry in sight are rushed
+                    bool rush = dist < 6f && !IsBoss && Behavior is EnemyBehaviorKind.Walker or EnemyBehaviorKind.Leaper or EnemyBehaviorKind.Caster
+                        or EnemyBehaviorKind.Boarder or EnemyBehaviorKind.Bomber
+                        && Sees(GlobalPosition + Vector3.Up * 1.4f * ModelScale, target + Vector3.Up * 1.1f, dt);
+                    float pace = effSpeed * (rush ? RushPace : 1f);
+                    Vector3 moveDir = Chase(_unreachable ? target : Lead(target, dist, pace), target, dt, out bool open);
+                    moveDir = Crowd(Flank(moveDir, dist, open), target, dist, goRound: true);
+                    vel.X = moveDir.X * pace;
+                    vel.Z = moveDir.Z * pace;
                     FaceDirection(moveDir, dt * 8f);
                 }
                 else
                 {
-                    vel.X = 0f;
-                    vel.Z = 0f;
+                    // in reach (or under a quarry it cannot get to: it keeps asking, the quarry may come down), it stands
+                    // its ground, making room for the others round it
+                    if (waiting) Chase(target, target, dt, out _);
+                    Vector3 elbows = Elbows();
+                    float shove = elbows.LengthSquared() > 0.04f ? effSpeed * 0.6f : 0f;
+                    vel.X = elbows.X * shove;
+                    vel.Z = elbows.Z * shove;
                     FaceDirection(toward, dt * 10f);
                 }
                 if (_attackCooldown <= 0f && MeleeDamage > 0f && dist < reach && MathF.Abs(toTarget.Y) < 1.5f && (-Basis.Z).Dot(toward) >= 0.57f)
@@ -748,7 +831,8 @@ namespace GodotKit
                     BeginCast();
             }
 
-            if (!IsFlying && IsOnFloor()) vel = Steer(vel, dt, IsAwake && !IsDormant ? target : null);
+            if (!IsFlying && IsOnFloor())
+                vel = Steer(vel, dt, Behavior == EnemyBehaviorKind.Hauler && Hauling ? HaulPlace : IsAwake && !IsDormant ? target : null);
 
             Velocity = vel;
             MoveAndSlide();
@@ -793,8 +877,10 @@ namespace GodotKit
             float rate = MathF.Max(0.1f, ClipPace);
             _attackCooldown = MeleeCooldown;
             _strikeTimer = 0.6f / rate;
-            _meleeLock = 38f / 30f / rate + 0.05f;
+            _strikesLeft = Math.Max(0, Strikes - 1);
+            _meleeLock = 38f / 30f / rate + 0.05f + _strikesLeft * StrikeGap;
             _meleeAdvance = Math.Min(0.36f, Math.Max(0f, dist - 0.95f));
+            SwingCount++;
             _clips?.Play("mischia");
             OnMeleeBegin?.Invoke(this);
         }
@@ -811,6 +897,15 @@ namespace GodotKit
             if (_strikeTimer < 0f && dist <= reach + 0.1f && MathF.Abs(toTarget.Y) < 1.8f
                 && (dist < 0.1f || (-Basis.Z).Dot(flatToTarget / dist) >= 0.57f))
                 OnAttackHit?.Invoke(MeleeDamage + (IsEnraged ? EnrageDamage : 0f) + GD.Randf() * MeleeSpread);
+            // the next strike of the same swing, a little step further in
+            if (_strikeTimer < 0f && _strikesLeft > 0)
+            {
+                _strikesLeft--;
+                _strikeTimer = StrikeGap;
+                _meleeAdvance = Math.Min(0.25f, Math.Max(0f, dist - 0.95f));
+                SwingCount++;
+                OnMeleeBegin?.Invoke(this);
+            }
         }
 
         // ------------------------------------------------------------------ the walker's volley
@@ -879,8 +974,10 @@ namespace GodotKit
                 Vector3 away = centre - chest;
                 away.Y = 0f;
                 away = away.LengthSquared() > 0.01f ? away.Normalized() : Basis.Z;
-                // close enough to lunge from, or far enough to aim from; each at a height of its own
+                // close enough to lunge from, or far enough to aim from; each at a height of its own; a lookout circles
+                // high until it is time to dive
                 goal = marksman ? chest + away * StandoffDistance + Vector3.Up * (0.45f + bob)
+                    : Circling(dt, sees, chest, bob, out Vector3 high) ? high
                     : chest + away * 1.55f + Vector3.Up * ((0.10f + Phase % 1f * 0.55f + bob) * 0.25f);
             }
             else
@@ -892,6 +989,7 @@ namespace GodotKit
             Vector3 to = goal - centre;
             float d = to.Length();
             Vector3 desired = d > 0.01f ? to / d * speed * Math.Clamp(d / 1.2f, 0f, 1f) : Vector3.Zero;
+            desired += Elbows() * speed;   // a flock, not one bird inside another
             vel = vel.Lerp(desired, Math.Min(1f, 3f * dt));
             FaceDirection(sees ? chest - centre : desired, 1f - MathF.Exp(-4.5f * dt));
 
@@ -906,6 +1004,7 @@ namespace GodotKit
             _lungeTravel = Math.Min(LungeTravel, Math.Max(0f, delta.Length() - 0.75f));
             _lungeT = 0f;
             _attackCooldown = MeleeCooldown;
+            _diveFor = 0f;
             vel = Vector3.Zero;
             FaceDirection(_lungeDir, 1f);
             OnMeleeBegin?.Invoke(this);
@@ -960,16 +1059,26 @@ namespace GodotKit
             return true;
         }
 
-        private Vector3 ComputeMoveDirection(Vector3 target, Vector3 flatToTarget, float dist, float dt)
+        private Vector3 ComputeMoveDirection(Vector3 target, Vector3 flatToTarget, float dist, float dt) => Chase(target, target, dt, out _);
+
+        /// <summary>The way towards <paramref name="goal"/> (along the navigation's path where there is one), and whether
+        /// that is the straight way (<paramref name="open"/>: nothing to go round). Whether <paramref name="quarry"/> can be
+        /// reached at all is weighed as the path is asked for again.</summary>
+        private Vector3 Chase(Vector3 goal, Vector3 quarry, float dt, out bool open)
         {
-            Vector3 dir = dist > 0.01f ? flatToTarget / dist : Vector3.Forward;
+            var flat = new Vector3(goal.X - GlobalPosition.X, 0f, goal.Z - GlobalPosition.Z);
+            float d = flat.Length();
+            Vector3 straight = d > 0.01f ? flat / d : Vector3.Forward;
+            Vector3 dir = straight;
+            open = true;
             if (_navAgent != null && _navAgent.IsInsideTree())
             {
                 _repathTimer -= dt;
-                if (_repathTimer <= 0f)
+                bool repath = _repathTimer <= 0f;
+                if (repath)
                 {
                     _repathTimer = 0.25f;
-                    _navAgent.TargetPosition = target;
+                    _navAgent.TargetPosition = goal;
                 }
                 if (!_navAgent.IsNavigationFinished())
                 {
@@ -978,8 +1087,26 @@ namespace GodotKit
                     if (toNext.LengthSquared() > 0.04f)
                         dir = toNext.Normalized();
                 }
+                if (repath) WeighReach(goal, quarry);
+                open = dir.Dot(straight) > 0.97f;
             }
             return dir;
+        }
+
+        /// <summary>The path ends well short of the quarry, or well below it (a roof, the top of a wall): the walker will
+        /// wait at its end, looking up, instead of walking round and round for a way up that is not there.</summary>
+        private void WeighReach(Vector3 goal, Vector3 quarry)
+        {
+            Vector3[] path = _navAgent.GetCurrentNavigationPath();
+            if (path.Length == 0)
+            {
+                _unreachable = false;   // no map here: the straight way and Steer
+                return;
+            }
+            if (path.Length < 2) return;   // standing at the end of it: as before
+            _pathEnd = path[path.Length - 1];
+            float shortBy = new Vector2(goal.X - _pathEnd.X, goal.Z - _pathEnd.Z).Length();
+            _unreachable = quarry.Y - _pathEnd.Y > 1.6f || (shortBy > 2.5f && goal.DistanceSquaredTo(quarry) < 0.25f);
         }
 
         // ------------------------------------------------------------------ getting round what is in the way
@@ -1155,21 +1282,17 @@ namespace GodotKit
             }
             else if (!sees || dist > GunFarDist)
             {
-                Vector3 moveDir = ComputeMoveDirection(target, flatToTarget, dist, dt);
+                // to where it can see the quarry again, ahead of where it is going
+                Vector3 moveDir = Chase(Lead(target, dist, speed * 1.25f), target, dt, out _);
+                moveDir = Crowd(moveDir, target, dist, goRound: false);
                 vel.X = moveDir.X * speed * 1.25f;
                 vel.Z = moveDir.Z * speed * 1.25f;
             }
-            else if (dist < GunNearDist)
-            {
-                vel.X = -dir.X * speed * 1.05f;
-                vel.Z = -dir.Z * speed * 1.05f;
-            }
             else
             {
-                // Strafe / hold
-                Vector3 side = new Vector3(-dir.Z, 0f, dir.X) * (MathF.Sin(GlobalPosition.X + _gaitPhase * 0.25f) >= 0f ? 1f : -1f);
-                vel.X = side.X * speed * 0.65f;
-                vel.Z = side.Z * speed * 0.65f;
+                Vector3 feet = GunmanFeet(dir, dist, speed, dt) + Elbows() * speed;
+                vel.X = feet.X;
+                vel.Z = feet.Z;
             }
 
             switch (_gunState)
@@ -1211,6 +1334,7 @@ namespace GodotKit
                         {
                             _gunState = 0;
                             _gunTimer = GunRest + (float)GD.Randf() * 0.6f;
+                            AfterBurst();
                             ReleaseFireTurn?.Invoke(this);
                             if (empty)
                             {

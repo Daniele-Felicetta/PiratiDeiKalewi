@@ -36,10 +36,8 @@ stay as they are.
 | The cathedral | L'Isola-Nave (the island-ship) |
 | The catacombs | Grotte (the caves) |
 | Oboli | Dobloni |
-| Monaco, Abate, Cardinale | Bucaniere, Capitano, Commodoro |
-| Flagellante, Appestato, Statua | Frustatore, Scorbutico, Polena (a figurehead) |
-| Veglia | Lanterna viva (a ship's lantern) |
-| Occhio | Fregata (a frigatebird) |
+| Cardinale | Commodoro |
+| The other creatures | the edition's own enemies, in their place ([corsairs.md](corsairs.md)) |
 | Biblioteca (perk books) | Cambusa (bottles) |
 | Altar of consecration | The ship's anvil |
 
@@ -79,6 +77,10 @@ The choice changes only what is seen: masts and trunks stand in the same places 
 
 ## The other islands in the sky
 
+Since 15 December 2026 the other islands in the sky are the pirates' island-ships, which sail the desert hauled by their men
+([sky-ships.md](sky-ships.md)). The five anchored islands described below were the first tries. Their code is still there and
+the desert lab still checks it, but the game no longer builds them (`DesertSkyIslandSystem.Build(..., anchored: true)` would).
+
 Five smaller islands hang anchored over the sand around the start, off the way the island-ship sails, each with a rope from a davit down
 to the ground (`Rules/Desert/DesertSkyIslands.cs`, checked by the desert lab; built by `DesertSkyIslandSystem*.cs`):
 
@@ -116,13 +118,20 @@ to the ground (`Rules/Desert/DesertSkyIslands.cs`, checked by the desert lab; bu
 
 ## What looks different (Godot)
 
-* Menus: the title is Pirati dei Kalewi, a ship's wheel in a compass ring takes the place of the eye, and the guide, the tips and the
-  headings speak of the crew and the log book (`DesertMenuArt.cs`, `DesertPirateMenuArt.cs`).
-* Enemies: tricorn, bicorn and bandanas, cutlasses, whips, sashes and epaulettes in place of staffs with crosses, halos and monstrances;
-  the surgeon's coat covers the red cross (`DesertEnemyLooks.Pirates.cs`); the Veglia is a brass lantern (`DesertCreatureModels.Pirates.cs`).
-  The flying eye is a frigatebird, the Fregata (`DesertCreatureModels.Frigate.cs`): black, with long wings bent like an M that beat,
-  glide and sweep back for the dive, a forked tail that opens and shuts, and the red pouch of its throat, blown up while it hunts. It
-  drums the pouch as it wakes and as it dies (`AudioSynth.BuildThroatRattleWav`), sheds feathers when hit, and when killed falls to lie on its belly with its wings spread.
+* Menus: not the hotel's brass on dark green but the desert at dusk: a sky going from indigo to the burning horizon, a low sun, streaks
+  of cloud, far island-ships hanging on their ropes over three ranks of dunes (`PirateBackdrop`). The pages are patches of sailcloth
+  (weave, sewn seams, a stitched hem, brass grommets with rope at the corners) written in tar-black ink with a signal-flag red, in
+  Palatino; the chosen entry is a tarred plate with pale letters. The main page has a tall patch at the left, sealed in red wax with a K,
+  and its picture is the player's island-ship with three masts under sail, a red pennant and lit stern windows, bobbing in the air while
+  two crews on the dunes haul its ropes (`IslandShipPicture`); the motto and the tips are on a note pinned under it. The pause, leaving
+  and falling have patches their own size. The guide, the tips and the headings speak of the crew and the log book
+  (`DesertMenuArt.cs`, `DesertPirateMenuArt.cs`; the kit takes the colours and type from `MenuBranding.Palette` and what lies behind
+  the pages from `MenuBranding.Backdrop`). `-menushots FOLDER` (with a window) photographs every page.
+* Enemies: the edition's own seven come in place of the old creatures, each with its own body and way of fighting
+  ([corsairs.md](corsairs.md)). Only the boss still wears the old body, dressed as the Commodoro with a bicorn, a white feather,
+  epaulettes and a cutlass (`DesertEnemyLooks.Pirates.cs`). The old costumes (tricorns, bandanas, whips, the brass lantern, the
+  frigatebird of `DesertCreatureModels.Frigate.cs`) remain in the code for the old kinds the self-check still tries, but no longer appear
+  in play.
 * Furniture: cargo, a lantern on a barrel, a sea chest and a cannon where the churches had pews, candelabra, kneelers and statues; the perk
   books are bottles on barrels; the dungeons' altar is an anvil (`DesertPirateProps.cs`). The closed rooms of the desert's buildings take
   the same pieces, with cargo for the choir stalls and a ship's wheel where the theatre's stage had its eye (`DesertRoomKits.cs`).

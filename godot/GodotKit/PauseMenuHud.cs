@@ -153,7 +153,10 @@ namespace GodotKit
             SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); // the preset alone would keep today's size
             PrepareInputs();
 
-            var backdrop = new MenuBackdrop { Name = "Backdrop", Animated = () => Settings.MotionIntensity > 0.01f };
+            MenuLook.Use(Branding.Palette);
+            Control backdrop = Branding.Backdrop?.Invoke(this) ?? new MenuBackdrop { Animated = () => Settings.MotionIntensity > 0.01f };
+            backdrop.Name = "Backdrop";
+            backdrop.MouseFilter = MouseFilterEnum.Ignore;
             AddChild(backdrop);
             backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -363,12 +366,12 @@ namespace GodotKit
         private void BuildFrame()
         {
             var frame = Full(_page, "Frame");
-            Text(frame, Branding.House, 40, 29, 620, 20, 13, MenuLook.Brass, MenuLook.Spaced);
-            Text(frame, Branding.Motto, 620, 29, 620, 20, 13, MenuLook.Dim, null, HorizontalAlignment.Right);
-            Rule(frame, 55, 62, 1170, 1, 0.4f);
-            Rule(frame, 55, 658, 1170, 1, 0.4f);
-            _footerLabel = Text(frame, "", 240, 675, 800, 20, 12, MenuLook.Dim, null, HorizontalAlignment.Center);
-            Text(frame, Branding.Version, 1005, 675, 220, 20, 12, MenuLook.Dim, null, HorizontalAlignment.Right);
+            Text(frame, Branding.House, 40, 29, 620, 20, 13, MenuLook.FrameAccent, MenuLook.Spaced);
+            Text(frame, Branding.Motto, 620, 29, 620, 20, 13, MenuLook.FrameDim, null, HorizontalAlignment.Right);
+            Rule(frame, 55, 62, 1170, 1, 0.4f, MenuLook.FrameAccent);
+            Rule(frame, 55, 658, 1170, 1, 0.4f, MenuLook.FrameAccent);
+            _footerLabel = Text(frame, "", 240, 675, 800, 20, 12, MenuLook.FrameDim, null, HorizontalAlignment.Center);
+            Text(frame, Branding.Version, 1005, 675, 220, 20, 12, MenuLook.FrameDim, null, HorizontalAlignment.Right);
         }
 
         // -- main page -------------------------------------------------------------------------------
@@ -390,7 +393,7 @@ namespace GodotKit
 
             _mainResumeBtn = Entry(s, Wording.T("Riprendi la spedizione sospesa"), () => { ShowScreen(MenuScreen.Hidden); OnResumeSuspended?.Invoke(); });
             var play = Entry(s, Branding.PlayText, () => { ShowScreen(MenuScreen.Hidden); OnNewExpedition?.Invoke(); });
-            _mainWhoLabel = Text(play, "", 150, 4, 220, 30, 15, MenuLook.Brass, null, HorizontalAlignment.Right);
+            _mainWhoLabel = Text(play, "", 150, 4, 220, 30, 15, MenuLook.Note, null, HorizontalAlignment.Right);
             if (ShowMultiplayer) Entry(s, "Cooperativa", () => Open(MenuScreen.Coop, MenuScreen.Main));
             if (ShowSplitScreen) Entry(s, "Schermo condiviso", () => Open(MenuScreen.SplitScreen, MenuScreen.Main));
             Entry(s, Wording.T("Personaggi"), () => Open(MenuScreen.Characters, MenuScreen.Main));
@@ -416,7 +419,7 @@ namespace GodotKit
             button.AddThemeStyleboxOverride("normal", normal);
             foreach (var state in new[] { "hover", "focus", "pressed", "hover_pressed" })
                 button.AddThemeStyleboxOverride(state, chosen);
-            Text(button, "›", 376, 3, 28, 30, 22, MenuLook.Brass, null, HorizontalAlignment.Center);
+            Text(button, "›", 376, 3, 28, 30, 22, MenuLook.Note, null, HorizontalAlignment.Center);
             _mainEntries.Add(button);
             return button;
         }
@@ -572,9 +575,9 @@ namespace GodotKit
 
         private int Fs(int size) => Math.Max(7, Mathf.RoundToInt(size * _k));
 
-        private void Rule(Control parent, float x, float y, float w, float h, float alpha)
+        private void Rule(Control parent, float x, float y, float w, float h, float alpha, Color? colour = null)
         {
-            var rule = Put(parent, new ColorRect { Color = new Color(MenuLook.Brass, alpha), MouseFilter = MouseFilterEnum.Ignore }, x, y, w, h);
+            var rule = Put(parent, new ColorRect { Color = new Color(colour ?? MenuLook.Brass, alpha), MouseFilter = MouseFilterEnum.Ignore }, x, y, w, h);
             rule.Size = new Vector2(Mathf.Max(1f, rule.Size.X), Mathf.Max(1f, rule.Size.Y));
         }
 

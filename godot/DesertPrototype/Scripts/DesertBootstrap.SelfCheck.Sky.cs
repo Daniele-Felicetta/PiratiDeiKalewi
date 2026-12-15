@@ -84,8 +84,8 @@ namespace DesertPrototype
         private async Task CheckSkyGuns()
         {
             if (_skyIslands == null || !IsInstanceValid(_skyIslands)) return;
-            var (isle, gun) = _skyIslands.AllGuns().FirstOrDefault(g => !DesertSkyIslandSystem.IsTaken(g.isle.Plan));
-            Require(gun != null, "No island of the sky has a gun");
+            // the anchored islands' guns (built only for the old checks; the ships' broadsides: CheckSkyShips)
+            var (isle, gun) = _skyIslands.AllGuns().FirstOrDefault(g => g.isle is not DesertSkyIslandSystem.SkyShip && !DesertSkyIslandSystem.IsTaken(g.isle.Plan));
             if (gun == null) return;
 
             DesertTarget me = _enemies.Party.Find(t => t.Seat == 0);

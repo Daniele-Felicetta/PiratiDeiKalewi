@@ -41,6 +41,7 @@ static partial class Program
         if (Array.IndexOf(args, "--towers") >= 0) { subject = "towers"; Towers(); Console.WriteLine(ok ? "ALL PASS" : "FAILED"); return ok ? 0 : 1; }
         if (Array.IndexOf(args, "--theatres") >= 0) { subject = "theatres"; Theatres(); Console.WriteLine(ok ? "ALL PASS" : "FAILED"); return ok ? 0 : 1; }
         if (Array.IndexOf(args, "--sky") >= 0) { subject = "sky"; SkyIslands(quick ? 3 : 8); SkyAir(quick ? 3 : 8); SkyGuns(quick ? 3 : 8); Console.WriteLine(ok ? "ALL PASS" : "FAILED"); return ok ? 0 : 1; }
+        if (Array.IndexOf(args, "--ships") >= 0) { subject = "ships"; SkyShips(quick ? 1 : 3); Console.WriteLine(ok ? "ALL PASS" : "FAILED"); return ok ? 0 : 1; }
         if (Array.IndexOf(args, "--lift") >= 0) { subject = "island"; IslandLiftSlideChecks(4, 20f); Console.WriteLine(ok ? "ALL PASS" : "FAILED"); return ok ? 0 : 1; }
         int report = Array.IndexOf(args, "--report");
         if (report >= 0 && report + 1 >= args.Length) { Console.Error.WriteLine("--report needs a file name"); return 2; }
@@ -74,6 +75,7 @@ static partial class Program
         subject = "view"; View(); SharedScreen();
         subject = "island"; Island(quick ? 2 : 4, quick ? 30f : 15f);
         subject = "sky"; SkyIslands(quick ? 3 : 8); SkyAir(quick ? 3 : 8); SkyGuns(quick ? 3 : 8);
+        subject = "ships"; SkyShips(quick ? 1 : 3);
         Console.WriteLine(ok ? "ALL PASS" : "FAILED");
         if (report >= 0)
             File.WriteAllText(args[report + 1], JsonSerializer.Serialize(new { schemaVersion = 1, operation = "desert.rules", ok, findings }, new JsonSerializerOptions { WriteIndented = true }));

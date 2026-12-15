@@ -106,37 +106,7 @@ namespace DesertPrototype
 
         /// <summary>The player's island's rock at this island's size: in plan about its own middle, with this island's own
         /// coast, in depth a little more, and with no paving anywhere.</summary>
-        private static DesertIslandGen.Body Shrunk(DesertIslandGen.Body b, Isle p)
-        {
-            float scale = p.scale, deep = scale * DesertSkyIslands.Deeper;
-            (float[] x, float[] z) Across(float[] vx, float[] vz)
-            {
-                var ox = new float[vx.Length];
-                var oz = new float[vz.Length];
-                for (int i = 0; i < vx.Length; i++)
-                {
-                    float x = (vx[i] - DesertIsland.PlateauCentreX) * scale, z = (vz[i] - DesertIsland.PlateauCentreZ) * scale;
-                    float coast = DesertSkyIslands.Coast(p, x, z);
-                    (ox[i], oz[i]) = (x * coast, z * coast);
-                }
-                return (ox, oz);
-            }
-            float[] Down(float[] v)
-            {
-                var o = new float[v.Length];
-                for (int i = 0; i < v.Length; i++) o[i] = DesertIsland.DeckY + (v[i] - DesertIsland.DeckY) * deep;
-                return o;
-            }
-            var (px, pz) = Across(b.x, b.z);
-            var (tx, tz) = Across(b.tipX, b.tipZ);
-            return new DesertIslandGen.Body
-            {
-                x = px, y = Down(b.y), z = pz,
-                r = b.r, g = b.g, b = b.b, a = new float[b.x.Length], tris = b.tris,
-                lipFirst = b.lipFirst, underFirst = b.underFirst, cragFirst = b.cragFirst,
-                tipX = tx, tipY = Down(b.tipY), tipZ = tz
-            };
-        }
+        private static DesertIslandGen.Body Shrunk(DesertIslandGen.Body b, Isle p) => DesertSkyShips.Shrink(b, p);
 
         /// <summary>What hangs under the rock, as under the player's island: roots torn out of the edge and lanterns on
         /// chains that come on at night, so that from the sand an island is a place and not a lump.</summary>

@@ -172,7 +172,7 @@ namespace GodotKit
 
             if (sleeve?.Mesh != null)
             {
-                (ArrayMesh mesh, Skin skin) = arm.SleeveOf(sleeve);
+                (ArrayMesh mesh, Skin skin) = SkinSleeve(sleeve, sleeve.Transform, arm._bindWrist, arm._elbow, arm._shoulder);
                 arm._arm = Skeleton(2);
                 arm.PoseSleeve(arm._shoulder, arm._elbow);
                 arm.AddChild(arm._arm);
@@ -231,7 +231,7 @@ namespace GodotKit
             PoseSleeve(shoulder, elbow);
         }
 
-        private static Vector3 Elbow(ref Vector3 shoulder, Vector3 wrist, Vector3 pole, float upper, float fore)
+        internal static Vector3 Elbow(ref Vector3 shoulder, Vector3 wrist, Vector3 pole, float upper, float fore)
         {
             Vector3 to = wrist - shoulder;
             float d = to.Length();
@@ -262,10 +262,14 @@ namespace GodotKit
 
         private void PoseSleeve(Vector3 shoulder, Vector3 elbow)
         {
-            if (_arm == null) return;
-            Vector3 plane = (elbow - shoulder).Cross(_wrist - elbow);
-            Place(_arm, 0, new Transform3D(FrameOf(_wrist - elbow, plane), _wrist));
-            Place(_arm, 1, new Transform3D(FrameOf(elbow - shoulder, plane) * Basis.FromScale(new Vector3(1f, 1f, _upperScale)), elbow));
+            if (_arm != null) PoseSleeve(_arm, shoulder, elbow, _wrist, _upperScale);
+        }
+
+        internal static void PoseSleeve(Skeleton3D arm, Vector3 shoulder, Vector3 elbow, Vector3 wrist, float upperScale)
+        {
+            Vector3 plane = (elbow - shoulder).Cross(wrist - elbow);
+            Place(arm, 0, new Transform3D(FrameOf(wrist - elbow, plane), wrist));
+            Place(arm, 1, new Transform3D(FrameOf(elbow - shoulder, plane) * Basis.FromScale(new Vector3(1f, 1f, upperScale)), elbow));
         }
 
         // ------------------------------------------------------------------ the glove on the grip
@@ -446,24 +450,25 @@ namespace GodotKit
 
         // ------------------------------------------------------------------ the sleeve
 
-        // two bones, each in the frame of its own segment as authored; shared by every hand of the same model
-        private (ArrayMesh, Skin) SleeveOf(MeshInstance3D sleeve)
+        // two bones, each in the frame of its own segment as authored; shared by every hand of the same model. The sleeve's
+        // mesh is taken into the markers' frame by `into`
+        internal static (ArrayMesh, Skin) SkinSleeve(MeshInstance3D sleeve, Transform3D into, Vector3 wrist, Vector3 elbow, Vector3 shoulder)
         {
-            var key = (sleeve.Mesh.GetInstanceId(), _bindWrist);
+            var key = (sleeve.Mesh.GetInstanceId(), wrist);
             if (Sleeves.TryGetValue(key, out var made)) return made;
             var mesh = new ArrayMesh();
-            float fore = _fore, upper = _elbow.DistanceTo(_shoulder);
+            float fore = wrist.DistanceTo(elbow), upper = elbow.DistanceTo(shoulder);
             for (int surface = 0; surface < sleeve.Mesh.GetSurfaceCount(); surface++)
             {
-                Surface data = Surface.Read(sleeve.Mesh, surface, sleeve.Transform);
+                Surface data = Surface.Read(sleeve.Mesh, surface, into);
                 var bones = new int[data.Vertices.Length * 4];
                 var weights = new float[data.Vertices.Length * 4];
                 for (int v = 0; v < data.Vertices.Length; v++)
                 {
                     Vector3 p = data.Vertices[v];
-                    float t1 = Mathf.Clamp((p - _bindWrist).Dot(_elbow - _bindWrist) / (fore * fore), 0f, 1f);
-                    float t2 = Mathf.Clamp((p - _elbow).Dot(_shoulder - _elbow) / (upper * upper), 0f, 1f);
-                    float along = p.DistanceSquaredTo(_bindWrist.Lerp(_elbow, t1)) <= p.DistanceSquaredTo(_elbow.Lerp(_shoulder, t2))
+                    float t1 = Mathf.Clamp((p - wrist).Dot(elbow - wrist) / (fore * fore), 0f, 1f);
+                    float t2 = Mathf.Clamp((p - elbow).Dot(shoulder - elbow) / (upper * upper), 0f, 1f);
+                    float along = p.DistanceSquaredTo(wrist.Lerp(elbow, t1)) <= p.DistanceSquaredTo(elbow.Lerp(shoulder, t2))
                         ? t1 * fore : fore + t2 * upper;
                     float high = Smooth(fore - 0.055f, fore + 0.055f, along);
                     bones[v * 4 + 1] = 1;
@@ -472,10 +477,10 @@ namespace GodotKit
                 }
                 data.AddTo(mesh, bones, weights, sleeve.GetActiveMaterial(surface));
             }
-            Vector3 plane = (_elbow - _shoulder).Cross(_bindWrist - _elbow);
+            Vector3 plane = (elbow - shoulder).Cross(wrist - elbow);
             var skin = new Skin();
-            skin.AddBind(0, new Transform3D(FrameOf(_bindWrist - _elbow, plane), _bindWrist).AffineInverse());
-            skin.AddBind(1, new Transform3D(FrameOf(_elbow - _shoulder, plane), _elbow).AffineInverse());
+            skin.AddBind(0, new Transform3D(FrameOf(wrist - elbow, plane), wrist).AffineInverse());
+            skin.AddBind(1, new Transform3D(FrameOf(elbow - shoulder, plane), elbow).AffineInverse());
             return Sleeves[key] = (mesh, skin);
         }
 
@@ -546,14 +551,14 @@ namespace GodotKit
             }
         }
 
-        private static Skeleton3D Skeleton(int bones)
+        internal static Skeleton3D Skeleton(int bones)
         {
             var skeleton = new Skeleton3D { Name = "Bones" };
             for (int i = 0; i < bones; i++) skeleton.AddBone("b" + i);
             return skeleton;
         }
 
-        private static MeshInstance3D Skinned(string name, ArrayMesh mesh, Skin skin, Material material) => new()
+        internal static MeshInstance3D Skinned(string name, ArrayMesh mesh, Skin skin, Material material) => new()
         {
             Name = name, Mesh = mesh, Skin = skin, Skeleton = new NodePath(".."), MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,

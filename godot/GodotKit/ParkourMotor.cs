@@ -75,6 +75,8 @@ namespace GodotKit
         public const float SlideSeconds = 0.85f;
         public const float SlideMinSpeed = 2.5f;
         public const float SlideBuffer = 0.16f;
+        /// <summary>How much faster than the run a slide starts (at most 1.6 m/s more).</summary>
+        public const float SlideBoost = 1.22f;
 
         // ---- Landing constants
         public const float LandFeltFrom = 5.5f;
@@ -673,6 +675,18 @@ namespace GodotKit
             Vector3 bodyMid = body.GlobalPosition + Vector3.Up * 0.9f;
             Vector3 gap = _hookTip - bodyMid;
             float distance = gap.Length();
+            float closingNow = distance > 1e-4f ? body.Velocity.Dot(gap / distance) : 0f;
+            if (gap.Y > 0.6f && distance <= GrappleStopDistance + 0.9f && closingNow > 3f)
+            {
+                // hooked over the head (an edge, a roof): let go a moment early with some of what the pull built and a
+                // hop, so the body carries on up to the edge and over it instead of stopping dead under the hook
+                Vector3 axisEnd = gap / distance;
+                Vector3 along = axisEnd * Mathf.Min(closingNow, 5f);
+                body.Velocity = body.Velocity - axisEnd * closingNow + along + Vector3.Up * 2f;
+                OpenLedgeWindow(body);
+                ReleaseGrapple();
+                return true;
+            }
             if (distance <= GrappleStopDistance + 0.06f)
             {
                 Vector3 axisEnd = distance > 1e-4f ? gap / distance : Vector3.Up;
@@ -824,9 +838,9 @@ namespace GodotKit
             Vector3 ltPt = lt["position"].AsVector3();
             if (Mathf.Abs(ltPt.Y - topPt.Y) > 0.12f || lt["normal"].AsVector3().Y < 0.75f) return false;
 
-            if (!WayOver(space, body.GetRid(), feet, topPt.Y, ltPt)) return false;
-            bool stand = StandFree(space, body.GetRid(), ltPt, 1.75f, bodyR);
-            if (!stand && !StandFree(space, body.GetRid(), ltPt, 1.05f, bodyR)) return false;
+            bool stand = StandFree(space, body.GetRid(), ltPt, 1.75f, bodyR) && WayOver(space, body.GetRid(), feet, topPt.Y, ltPt);
+            if (!stand && (!StandFree(space, body.GetRid(), ltPt, 1.05f, bodyR) || !WayOver(space, body.GetRid(), feet, topPt.Y, ltPt, 1.05f)))
+                return false;
             return StartMantle(body, false, dir, ltPt, topPt, 0.38f + 0.16f * h, !stand, walkSpeed, sprintSpeed, crouchSpeed);
         }
 
@@ -1011,13 +1025,15 @@ namespace GodotKit
 
             _climbTime += dt;
             float t = _climbDuration > 1e-4f ? Mathf.Clamp(_climbTime / _climbDuration, 0f, 1f) : 1f;
+            // a step keeps half its pace at its ends, so that steps one after the other flow into each other instead of
+            // stopping dead at every hold; a corner is one curve round its point, not two moves with a stop between
+            float eased = Mathf.SmoothStep(0f, 1f, t);
             Vector3 target = ClimbMove switch
             {
                 ParkourClimbMove.Exit => ExitAt(t),
-                ParkourClimbMove.Corner => t < 0.5f
-                    ? _climbFrom.Lerp(_climbOver, Mathf.SmoothStep(0f, 1f, t * 2f))
-                    : _climbOver.Lerp(_climbTo, Mathf.SmoothStep(0f, 1f, (t - 0.5f) * 2f)),
-                _ => _climbFrom.Lerp(_climbTo, Mathf.SmoothStep(0f, 1f, t))
+                ParkourClimbMove.Corner => _climbFrom.Lerp(_climbOver, eased).Lerp(_climbOver.Lerp(_climbTo, eased), eased),
+                ParkourClimbMove.Step => _climbFrom.Lerp(_climbTo, Mathf.Lerp(t, eased, 0.5f)),
+                _ => _climbFrom.Lerp(_climbTo, eased)
             };
 
             Vector3 prev = body.GlobalPosition;
@@ -1031,10 +1047,11 @@ namespace GodotKit
                 }
                 else
                 {
+                    // only the catch jolts the view: a nod at every hold of a climb made it shake
+                    if (ClimbMove == ParkourClimbMove.Catch) OnCameraKick?.Invoke(0.36f, 0f, 13f);
                     ClimbMove = ParkourClimbMove.Hold;
                     AirJumpUsed = false;
                     OnStepAudio?.Invoke(_grip.Point, 0.13f);
-                    OnCameraKick?.Invoke(0.36f, 0f, 13f);
                 }
             }
             return true;
@@ -1252,11 +1269,16 @@ namespace GodotKit
             return true;
         }
 
+        // up, over and down in one movement: the body starts across as the rise ends (by then within a few centimetres of
+        // its top) and settles onto the floor as it arrives, instead of stopping at each corner of the path
         private Vector3 ExitAt(float t)
         {
-            if (t < 0.46f) return _climbFrom.Lerp(_climbLift, Mathf.SmoothStep(0f, 1f, t / 0.46f));
-            if (t < 0.85f) return _climbLift.Lerp(_climbOver, Mathf.SmoothStep(0f, 1f, (t - 0.46f) / 0.39f));
-            return _climbOver.Lerp(_climbTo, Mathf.SmoothStep(0f, 1f, (t - 0.85f) / 0.15f));
+            static float Ease(float x) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp(x, 0f, 1f));
+            float rise = Ease(t / 0.52f), across = Ease((t - 0.38f) / 0.47f), down = Ease((t - 0.82f) / 0.18f);
+            var flat = new Vector3(_climbFrom.X, 0f, _climbFrom.Z).Lerp(new Vector3(_climbOver.X, 0f, _climbOver.Z), across);
+            flat = flat.Lerp(new Vector3(_climbTo.X, 0f, _climbTo.Z), down);
+            float y = Mathf.Lerp(Mathf.Lerp(_climbFrom.Y, _climbLift.Y, rise), _climbTo.Y, down);
+            return new Vector3(flat.X, y, flat.Z);
         }
 
         private void StartClimbMove(CharacterBody3D body, ParkourClimbMove move, Vector3 to, float duration, bool hurry, bool low)
@@ -1284,30 +1306,55 @@ namespace GodotKit
             var space = body.GetWorld3D()?.DirectSpaceState;
             if (space == null) return true;
             if (!StandFree(space, body.GetRid(), to, bodyHeight, 0.34f)) return false;
-            Vector3 travel = to - from;
-            if (travel.LengthSquared() < 1e-4f) return true;
-            Vector3 mid = (from + to) * 0.5f;
-            using var q = PhysicsRayQueryParameters3D.Create(from + Vector3.Up * (bodyHeight * 0.5f), to + Vector3.Up * (bodyHeight * 0.5f));
-            q.Exclude = new Godot.Collections.Array<Rid> { body.GetRid() };
-            return space.IntersectRay(q).Count == 0;
+            return SweepClear(space, body.GetRid(), bodyHeight, from, to);
         }
 
-        // the way over an edge is open: nothing overhead on the way up, nothing between just above the top (a wall met at
-        // the height of a floor behind it is not an edge to climb: without this one went through it)
-        private static bool WayOver(PhysicsDirectSpaceState3D space, Rid exclude, Vector3 feet, float topY, Vector3 land)
+        // the way over an edge is open: the whole body goes up, across just above the top and down onto the floor behind
+        // without passing through anything (a wall met at the height of a floor behind it is not an edge to climb, nor is
+        // a window too low for the body: a line at one height let the rest of the body through them)
+        private static bool WayOver(PhysicsDirectSpaceState3D space, Rid exclude, Vector3 feet, float topY, Vector3 land, float height = 1.75f)
         {
             float y = Mathf.Max(topY, land.Y) + 0.15f;
-            var skip = new Godot.Collections.Array<Rid> { exclude };
-            var rise = new Vector3(feet.X, y, feet.Z);
-            if (y > feet.Y + 0.9f)
+            return SweepClear(space, exclude, height, feet, new Vector3(feet.X, y, feet.Z), new Vector3(land.X, y, land.Z), land);
+        }
+
+        private const float SweepRadius = 0.2f, SweepLift = 0.12f;
+
+        /// <summary>Whether a body of that height can be carried from point to point (the feet) without passing through
+        /// anything: a capsule thinner than the body, its foot just off the ground, swept along each stretch. The moves that
+        /// place the body by hand (a vault, a climb) are checked this way; a ray at one height let walls through.</summary>
+        private static bool SweepClear(PhysicsDirectSpaceState3D space, Rid exclude, float height, params Vector3[] path)
+        {
+            float tall = Mathf.Max(2f * SweepRadius + 0.02f, height - SweepLift - 0.05f);
+            using var capsule = new CapsuleShape3D { Radius = SweepRadius, Height = tall };
+            using var q = new PhysicsShapeQueryParameters3D
             {
-                using var up = PhysicsRayQueryParameters3D.Create(new Vector3(feet.X, feet.Y + 0.9f, feet.Z), rise);
-                up.Exclude = skip;
-                if (space.IntersectRay(up).Count > 0) return false;
+                Shape = capsule,
+                Exclude = new Godot.Collections.Array<Rid> { exclude }
+            };
+            Vector3 up = Vector3.Up * (SweepLift + tall * 0.5f);
+            for (int i = 0; i + 1 < path.Length; i++)
+            {
+                Vector3 motion = path[i + 1] - path[i];
+                if (motion.LengthSquared() < 1e-6f) continue;
+                q.Transform = new Transform3D(Basis.Identity, path[i] + up);
+                q.Motion = motion;
+                float[] cast = space.CastMotion(q);
+                if (cast.Length == 0 || cast[0] >= 0.999f) continue;
+                // already touching something where it starts (a lip under the foot): that is not the way being blocked, so
+                // the rest of the stretch is tried from a little further on
+                if (cast[0] <= 0f && space.IntersectShape(q, 1).Count > 0)
+                {
+                    float nudge = Mathf.Min(0.12f, motion.Length() * 0.5f);
+                    Vector3 on = motion.Normalized() * nudge;
+                    q.Transform = new Transform3D(Basis.Identity, path[i] + on + up);
+                    q.Motion = motion - on;
+                    cast = space.CastMotion(q);
+                    if (cast.Length == 0 || cast[0] >= 0.999f || (cast[0] <= 0f && space.IntersectShape(q, 1).Count > 0)) continue;
+                }
+                return false;
             }
-            using var across = PhysicsRayQueryParameters3D.Create(rise, new Vector3(land.X, y, land.Z));
-            across.Exclude = skip;
-            return space.IntersectRay(across).Count == 0;
+            return true;
         }
 
         private static bool StandFree(PhysicsDirectSpaceState3D space, Rid exclude, Vector3 at, float height, float r)
@@ -1331,13 +1378,18 @@ namespace GodotKit
                 (sprintInput || _landCarryT > 0f) && horizSpeed > 4.4f)
             {
                 StartSlide(body.GlobalPosition, SlideSeconds);
+                // the drop into the slide throws the body forward a little: it starts faster than the run it came from
+                Vector3 v = body.Velocity;
+                float boost = Mathf.Min(horizSpeed * (SlideBoost - 1f), 1.6f) / Mathf.Max(0.01f, horizSpeed);
+                body.Velocity = new Vector3(v.X * (1f + boost), v.Y, v.Z * (1f + boost));
             }
 
             if (IsSliding)
             {
+                // a bump of the sand under a slide is not the end of it: only a real drop is
                 _slideAirT = grounded ? 0f : _slideAirT + dt;
                 _slideT -= dt;
-                if (!allowed || _slideAirT > 0.085f || _slideT <= 0f || horizSpeed < SlideMinSpeed || _jumpBuf > 0f)
+                if (!allowed || _slideAirT > 0.16f || _slideT <= 0f || horizSpeed < SlideMinSpeed || _jumpBuf > 0f)
                     IsSliding = false;
             }
             IsCrouching = IsSliding || (!OnRope && (wantCrouch || (Mantling && _mantleCrouch)));

@@ -347,6 +347,7 @@ namespace DesertPrototype
                 BodyModelPath = s.Model,
                 BodyFallbackMaterial = _woodMat,
                 GetWaterSurfaceY = p => _worldRouter.GetWaterSurfaceY(p),
+                SwimArm = SwimmerArm,
                 Traction = () => TractionAt(s.Player.GlobalPosition),
                 SprintBlocked = () => s.Combat != null && s.Combat.ActiveDef.zoom >= 3.9f && s.Combat.AdsBlend > 0.5f,   // the eye to a strong scope
                 GetGroundHeight = (x, z) => _worldRouter.GetGroundHeight(x, z),
@@ -373,6 +374,17 @@ namespace DesertPrototype
             };
             AddChild(s.Player);
             _playerList.Add(s.Player);
+        }
+
+        /// <summary>The first-person swimmer's arm from Rules/Desert/SwimStroke: sculling at rest, the crawl as the effort
+        /// grows, the breaststroke under the water.</summary>
+        private static (Vector3 wrist, Vector3 palm, Vector3 elbow) SwimmerArm(int arm, float phase, float effort, float under)
+        {
+            float armPhase = SwimStroke.ArmPhase(phase, arm);
+            SwimArm top = PryingEyes.SwimArm.Lerp(SwimStroke.Tread(armPhase), SwimStroke.Crawl(armPhase), SwimStroke.Stroking(effort));
+            SwimArm pose = PryingEyes.SwimArm.Lerp(top, SwimStroke.Pull(phase), Mathf.SmoothStep(0.35f, 0.75f, under));
+            static Vector3 Of(SwimVec v) => new(v.Out, v.Up, v.Forward);
+            return (Of(pose.Wrist), Of(pose.Palm), Of(pose.Elbow));
         }
 
         private void BuildSeatArms(Seat s)
@@ -480,6 +492,11 @@ namespace DesertPrototype
             Standing = () => !s.Dead && !s.Downed,
             Hurt = (dmg, from, _) => ApplyDamage(s, dmg, from, "Nemico"),
             Sedate = seconds => SedateSeat(s, seconds),
+            Yank = (velocity, seconds) =>
+            {
+                if (s.Dead || s.Downed || s.Invulnerable || s.Rider.IsInAnyVehicle || Time.GetTicksMsec() < s.GraceUntilMs) return;
+                s.Player.Yank(velocity, seconds);
+            },
             Height = () => s.Player.BodyHeight,
             Body = h => s.Rider.IsInAnyVehicle ? s.Rider.Position + Vector3.Up * h : s.Player.LeanedPoint(h),
             ShowsLight = () => s.Torch?.On == true || s.Rider.IsInAnyVehicle || s.Combat?.ShotShows == true,

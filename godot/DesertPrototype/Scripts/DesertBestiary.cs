@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using GodotKit;
+using PryingEyes.Combat;
 using PryingEyes.Proc;
 using ProcTheme = PryingEyes.Proc.Theme;
 
@@ -22,6 +23,8 @@ namespace DesertPrototype
         public int Volley, EnragedVolley;
         public float BoltDamage, CastWindup = 1f, CastCooldown = 3f;
         public float SpottedEvery;
+        /// <summary>Strikes in one swing.</summary>
+        public int Strikes = 1;
         public float BodyRadius, BodyHeight, HeadRadius;
         public Vector3 HeadAt;
         public Color Glow = new(0.95f, 0.35f, 0.18f);
@@ -40,7 +43,7 @@ namespace DesertPrototype
         private const string AbbotModel = "res://assets/Models/Abate/abate.fbx";
         private const string EyeModel = "res://assets/Models/Occhio/occhio.fbx";
 
-        public static bool IsFlying(string kind) => kind is "Occhio" or "Veglia" or "Medusa" or "Sentinella";
+        public static bool IsFlying(string kind) => kind is "Occhio" or "Veglia" or "Medusa" or "Sentinella" or Corsairs.Parrot;
 
         /// <summary>Unity's PickType, for the sand and its buildings: mostly monks, more variety further from home; the
         /// theatres and sanatoria often have their own.</summary>
@@ -66,7 +69,7 @@ namespace DesertPrototype
             };
         }
 
-        public static Species Of(string kind) => kind switch
+        public static Species Of(string kind) => Corsairs.IsCorsair(kind) ? Corsair(kind) : kind switch
         {
             "Abate" => Heavy(320f, 1.10f, 1.35f),
             "Portachiavi" => With(Heavy(260f, 1.25f, 1.25f), s =>
@@ -184,6 +187,63 @@ namespace DesertPrototype
             {
                 Health = 200f, SpeedMin = 1.30f, SpeedMax = 1.60f,
                 Damage = 16f
+            }
+        };
+
+        /// <summary>Pirati dei Kalewi's own (Rules/Combat/Corsairs.cs), each with a body built in code. Walkers' speeds are
+        /// before the horde's pace (SpawnEnemy: x1.6 on the sand).</summary>
+        private static Species Corsair(string kind) => kind switch
+        {
+            Corsairs.Shark => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Shark, Behavior = EnemyBehaviorKind.Burrower,
+                Health = 260f, SpeedMin = 1.9f, SpeedMax = 2.1f, Damage = 26f, Spread = 6f, Cooldown = 1f, Reach = 1.9f,
+                BodyRadius = 0.55f, BodyHeight = 1.15f, HeadAt = new Vector3(0f, 0.5f, -0.95f), HeadRadius = 0.3f,
+                Glow = new Color(0.95f, 0.75f, 0.45f), Cry = "impact_sand"
+            },
+            Corsairs.Harpooner => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Harpooner, Behavior = EnemyBehaviorKind.Harpooner,
+                Health = 190f, SpeedMin = 1.15f, SpeedMax = 1.35f, Damage = 15f, Cooldown = 1.8f, Reach = 2.6f, Stop = 1.6f,
+                HeadAt = new Vector3(0f, 1.62f, 0f), HeadRadius = 0.15f, Glow = new Color(0.4f, 0.8f, 0.9f)
+            },
+            Corsairs.Grenadier => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Grenadier, Behavior = EnemyBehaviorKind.Lobber,
+                Health = 170f, SpeedMin = 1.2f, SpeedMax = 1.4f, Damage = 9f, Cooldown = 1.6f, Reach = 2.0f,
+                HeadAt = new Vector3(0f, 1.58f, 0f), HeadRadius = 0.16f, Glow = new Color(1f, 0.55f, 0.15f)
+            },
+            Corsairs.Keg => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Keg, Behavior = EnemyBehaviorKind.Bomber,
+                Health = 70f, SpeedMin = 2.6f, SpeedMax = 2.9f, Damage = 0f, Scale = 0.9f, Stop = 0.6f,
+                HeadAt = new Vector3(0f, 1.6f, 0f), HeadRadius = 0.15f, Glow = new Color(1f, 0.4f, 0.1f)
+            },
+            Corsairs.Boarder => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Boarder, Behavior = EnemyBehaviorKind.Boarder,
+                Health = 210f, SpeedMin = 1.55f, SpeedMax = 1.85f, Damage = 11f, Spread = 4f, Cooldown = 1.6f, Reach = 2.2f, Strikes = 2,
+                HeadAt = new Vector3(0f, 1.62f, 0f), HeadRadius = 0.16f, Glow = new Color(0.95f, 0.3f, 0.2f)
+            },
+            Corsairs.Drowned => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Drowned, Behavior = EnemyBehaviorKind.Reviver,
+                Health = 120f, SpeedMin = 1.1f, SpeedMax = 1.35f, Damage = 13f, Cooldown = 1.7f, Reach = 2.0f,
+                BodyRadius = 0.32f, HeadAt = new Vector3(0f, 1.6f, 0f), HeadRadius = 0.15f,
+                Glow = new Color(0.35f, 0.95f, 0.85f), Impact = EnemyImpact.Splinters, Breaks = "impact_wood"
+            },
+            Corsairs.Hauler => new Species
+            {
+                Model = "", Build = DesertCreatureModels.Hauler, Behavior = EnemyBehaviorKind.Hauler,
+                Health = 130f, SpeedMin = 1.3f, SpeedMax = 1.5f, Damage = 10f, Spread = 3f, Cooldown = 1.4f, Reach = 2.0f,
+                HeadAt = new Vector3(0f, 1.6f, 0f), HeadRadius = 0.15f, Glow = new Color(0.9f, 0.7f, 0.4f)
+            },
+            _ => new Species   // the parrot
+            {
+                Model = "", Build = DesertCreatureModels.Parrot, Behavior = EnemyBehaviorKind.Lookout, Flying = true,
+                Health = 45f, SpeedMin = 3.0f, SpeedMax = 3.4f, Damage = 7f, Spread = 3f, Cooldown = 4.5f, EnrageDamage = 0f, EnrageSpeed = 1.2f,
+                SpottedEvery = 12f, BodyRadius = 0.3f, BodyHeight = 0.7f, HeadAt = new Vector3(0f, 0.49f, -0.25f), HeadRadius = 0.11f,
+                Glow = new Color(1f, 0.3f, 0.2f), Impact = EnemyImpact.Feathers
             }
         };
 

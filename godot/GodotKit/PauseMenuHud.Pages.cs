@@ -141,7 +141,7 @@ namespace GodotKit
                     ClipText = true
                 };
                 button.AddThemeFontSizeOverride("font_size", Fs(21));
-                if (c.IsLocal) button.AddThemeStyleboxOverride("normal", MenuLook.Box(MenuLook.Chosen, MenuLook.Edge, MenuLook.Line(_k), -1, 8f * _k));
+                if (c.IsLocal) MenuLook.MarkChosen(button, _k);
                 Hover(button);
                 button.Pressed += () =>
                 {
@@ -640,8 +640,12 @@ namespace GodotKit
             {
                 bool on = i == selected;
                 tabs[i].GetNode<ColorRect>("Mark").Visible = on;
-                if (on) tabs[i].AddThemeStyleboxOverride("normal", MenuLook.Box(MenuLook.Chosen, MenuLook.Edge, MenuLook.Line(_k), -1, 8f * _k));
-                else tabs[i].RemoveThemeStyleboxOverride("normal");
+                if (on) MenuLook.MarkChosen(tabs[i], _k);
+                else
+                {
+                    tabs[i].RemoveThemeStyleboxOverride("normal");
+                    tabs[i].RemoveThemeColorOverride("font_color");
+                }
                 if (i < pages.Count) pages[i].Visible = on;
             }
         }

@@ -71,7 +71,9 @@ namespace DesertPrototype
                     Footnote = Edition.T("Nel registro: croce o levetta scelgono, A conferma, LB e RB cambiano pagina, B o Back chiudono.\nA terra (schermo condiviso): tieni X per rialzarti da solo, una volta al giorno; un compagno ti rialza tenendo X accanto a te.")
                 }
             },
-            Picture = menu => Edition.Pirate ? new HelmWheel { Menu = menu } : new HotelEye { Menu = menu }
+            Picture = menu => Edition.Pirate ? new IslandShipPicture { Menu = menu } : new HotelEye { Menu = menu },
+            Palette = Edition.Pirate ? PirateMenuLook.Palette() : null,
+            Backdrop = Edition.Pirate ? menu => new PirateBackdrop { Menu = menu } : null
         };
     }
 

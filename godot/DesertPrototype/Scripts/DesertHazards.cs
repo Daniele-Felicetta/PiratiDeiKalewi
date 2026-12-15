@@ -156,9 +156,12 @@ namespace DesertPrototype
         }
 
         /// <summary>How far along a ray (origin relative to the feet) a standing capsule widened by the bolt is met.</summary>
-        private static float BodyHit(Vector3 o, Vector3 dir, float height)
+        private static float BodyHit(Vector3 o, Vector3 dir, float height) => BodyHit(o, dir, height, Radius);
+
+        /// <summary>The same for a projectile of any <paramref name="size"/> (its radius).</summary>
+        internal static float BodyHit(Vector3 o, Vector3 dir, float height, float size)
         {
-            float radius = BodyRadius + Radius;
+            float radius = BodyRadius + size;
             float low = BodyRadius, high = MathF.Max(low, height - BodyRadius);
             float result = MathF.Min(SphereHit(o - new Vector3(0f, low, 0f), dir, radius), SphereHit(o - new Vector3(0f, high, 0f), dir, radius));
             float a = dir.X * dir.X + dir.Z * dir.Z;

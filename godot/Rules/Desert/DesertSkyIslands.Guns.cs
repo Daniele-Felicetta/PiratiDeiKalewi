@@ -7,11 +7,15 @@ namespace PryingEyes.Deserto
     // falls as it flies and bursts where it lands. No engine; checked by tools/desertlab (IslandChecks).
     public static partial class DesertSkyIslands
     {
-        /// <summary>A swivel gun on an island's coast: where it stands (the island's frame) and the way it looks out (a unit).</summary>
+        /// <summary>A swivel gun on an island's coast: where it stands (the island's frame), the way it looks out (a unit), and
+        /// the height of the floor under it (the deck, or a ship's gun deck).</summary>
         public readonly struct Gun
         {
-            public readonly float x, z, outX, outZ;
-            public Gun(float x, float z, float outX, float outZ) { this.x = x; this.z = z; this.outX = outX; this.outZ = outZ; }
+            public readonly float x, z, outX, outZ, y;
+            public Gun(float x, float z, float outX, float outZ, float y = DesertIsland.DeckY)
+            {
+                this.x = x; this.z = z; this.outX = outX; this.outZ = outZ; this.y = y;
+            }
             /// <summary>Where its gunner stands: behind it, inside.</summary>
             public float GunnerX => x - outX * 1.5f;
             public float GunnerZ => z - outZ * 1.5f;

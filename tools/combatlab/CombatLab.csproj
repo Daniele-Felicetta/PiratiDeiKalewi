@@ -5,5 +5,6 @@
     <Compile Include="../../godot/Rules/Combat/Gunmen.cs" />
     <Compile Include="../../godot/Rules/Combat/Marksmanship.cs" />
     <Compile Include="../../godot/Rules/Combat/Sniping.cs" />
+    <Compile Include="../../godot/Rules/Combat/Corsairs.cs" />
   </ItemGroup>
 </Project>

@@ -32,12 +32,18 @@ namespace DesertPrototype
                 CheckCathedralEconomy();
                 CheckCoopIslandAndParkour();
                 await CheckVehicles();
+                _enemies.Recasting = false;   // the old kinds, each as itself (Pirati dei Kalewi recasts them: CheckCorsairs)
                 CheckWeaponsMagicAndEnemies();
+                _enemies.Recasting = true;
                 await CheckDungeonRun();
+                _enemies.Recasting = false;
                 await CheckSandAndEnemies();
+                _enemies.Recasting = true;
+                await CheckCorsairs();
                 await CheckWorldAndCharacters();
                 await CheckSkyAir();
                 await CheckSkyGuns();
+                await CheckSkyShips();
                 await CheckSoloPad();
                 await CheckSplitScreen();
 
@@ -362,16 +368,18 @@ namespace DesertPrototype
                         $"Level {level} wave {w}: an enemy is not on the floor");
                     if (level == 1 && w == 1) await CheckDungeonPaths(first);
 
-                    int born = 0, cleared = _dungeonController.CurrentRun.WavesCleared;
+                    // each counted once: the drowned bones of the pirate edition take a second blow to stay down
+                    var born = new HashSet<EnemyRig>();
+                    int cleared = _dungeonController.CurrentRun.WavesCleared;
                     for (int guard = 0; guard < 200 && _dungeonController.CurrentRun.WavesCleared == cleared; guard++)
                     {
                         var alive = new List<EnemyRig>(_dungeonController.Wave);
                         Require(alive.Count <= _dungeonController.WaveCap, $"Level {level} wave {w}: more alive than the cap");
-                        born += alive.Count;
+                        born.UnionWith(alive);
                         foreach (var e in alive) e.TakeDamage(99999f);
                         _dungeonController.TickWaves(1f);
                     }
-                    Require(born == target, $"Level {level} wave {w}: {born} enemies in all, expected {target}");
+                    Require(born.Count == target, $"Level {level} wave {w}: {born.Count} enemies in all, expected {target}");
                     _playerHealth = _playerMaxHealth;
                 }
                 Require(_dungeonController.ExitUnlocked, $"Level {level}: way on still sealed after its waves");

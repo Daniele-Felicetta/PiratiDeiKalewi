@@ -20,6 +20,11 @@ namespace GodotKit
 
         /// <summary>The hands hold a rope over the chest instead of hanging.</summary>
         public bool Hauling { get; set; }
+        /// <summary>The arms open wide, as in a wingsuit (0..1); the weapon is put away meanwhile.</summary>
+        public float Spread { get; set; }
+        /// <summary>Swimming: the phase of the stroke (0..1), the arms turning one after the other and the legs kicking; below
+        /// zero, not swimming. The weapon is put away meanwhile.</summary>
+        public float SwimPhase { get; set; } = -1f;
 
         public static HumanPose For(Node3D model)
         {
@@ -66,14 +71,43 @@ namespace GodotKit
             if (speed > 0.2f) _phase = Mathf.PosMod(_phase + dt * speed * 4f, Mathf.Tau);
             _aim = Mathf.MoveToward(_aim, aiming ? 1f : 0f, dt * 6f);
 
-            float swing = Mathf.Sin(_phase) * 0.5f * walk;
-            Turn(_thighL, -swing - 1.5f * sit);
-            Turn(_shinL, Mathf.Max(0f, Mathf.Cos(_phase)) * 0.85f * walk + 1.5f * sit);
-            Turn(_thighR, swing - 1.5f * sit);
-            Turn(_shinR, Mathf.Max(0f, -Mathf.Cos(_phase)) * 0.85f * walk + 1.5f * sit);
+            bool swimming = SwimPhase >= 0f, gliding = Spread > 0.01f;
+            if (_weapon != null) _weapon.Visible = !swimming && !gliding;
+            if (swimming)
+            {
+                // a flutter kick, and the arms over in turn: up past the head, down under the chest, back past the hip and
+                // over the back (the body itself is laid forward by whoever shows it)
+                float kick = Mathf.Sin(SwimPhase * Mathf.Tau * 3f) * 0.24f;
+                Turn(_thighL, kick);
+                Turn(_shinL, 0.25f + 0.12f * Mathf.Sin(SwimPhase * Mathf.Tau * 3f + 1.2f));
+                Turn(_thighR, -kick);
+                Turn(_shinR, 0.25f - 0.12f * Mathf.Sin(SwimPhase * Mathf.Tau * 3f + 1.2f));
+                for (int arm = 0; arm < 2; arm++)
+                {
+                    float side = arm == 0 ? 1f : -1f;   // the left is +X
+                    float a = (SwimPhase + arm * 0.5f) * Mathf.Tau;
+                    var wrist = new Vector3(side * 0.21f, 1.40f + 0.55f * Mathf.Cos(a), 0.06f + 0.48f * Mathf.Sin(a));
+                    if (arm == 0) Reach(_upperL, _lowerL, _handL, wrist, new Vector3(1f, 0.2f, -0.6f));
+                    else Reach(_upperR, _lowerR, _handR, wrist, new Vector3(-1f, 0.2f, -0.6f));
+                }
+                return;
+            }
+
+            float swing = Mathf.Sin(_phase) * 0.5f * walk * (1f - Spread);
+            float stretched = 0.12f * Spread;   // a glider's legs trail a little behind
+            Turn(_thighL, -swing - 1.5f * sit + stretched);   // a negative turn brings the thigh forward (sitting)
+            Turn(_shinL, Mathf.Max(0f, Mathf.Cos(_phase)) * 0.85f * walk * (1f - Spread) + 1.5f * sit);
+            Turn(_thighR, swing - 1.5f * sit + stretched);
+            Turn(_shinR, Mathf.Max(0f, -Mathf.Cos(_phase)) * 0.85f * walk * (1f - Spread) + 1.5f * sit);
 
             Vector3 right, left;
-            if (_weapon != null)
+            if (gliding)
+            {
+                // arms out to the sides, a little back and down: the cloth stretched between them and the legs
+                right = new Vector3(-0.23f, 0.88f, 0.03f).Lerp(new Vector3(-0.78f, 1.30f, -0.12f), Spread);
+                left = new Vector3(0.23f, 0.88f, 0.03f).Lerp(new Vector3(0.78f, 1.30f, -0.12f), Spread);
+            }
+            else if (_weapon != null)
             {
                 Transform3D ready = _short
                     ? Stance(new Vector3(-0.14f, 1.08f, 0.26f), new Vector3(0f, -0.55f, 0.83f))

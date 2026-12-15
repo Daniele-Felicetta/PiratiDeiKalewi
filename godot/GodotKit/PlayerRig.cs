@@ -32,6 +32,8 @@ namespace GodotKit
         [Export] public float GroundFriction { get; set; } = 8.5f;
         [Export] public float AirAccel { get; set; } = 6f;
         [Export] public float StepHeight { get; set; } = 0.3f;
+        /// <summary>How fast (m/s a second) a body walking faster than its pace slows down to it.</summary>
+        [Export] public float OverspeedBrake { get; set; } = 11f;
         [Export] public float BaseFovDeg { get; set; } = 70f;
         [Export] public float AdsFovDeg { get; set; } = 52f;
         /// <summary>Field of view through a magnifying sight (0 = not looking through one), set by the weapon controller.</summary>
@@ -69,6 +71,10 @@ namespace GodotKit
         /// <summary>Width over height of what this player looks through, when it is not the whole viewport.</summary>
         public Func<float> ViewAspect { get; set; }
         public Func<Vector3, float?> GetWaterSurfaceY { get; set; }
+        /// <summary>A swimmer's arm for the first-person hands: from the arm (0 left, 1 right), the stroke's phase, the effort
+        /// (0..1) and how far under the water the body is (0..1), the wrist from a shoulder at the water, the way the palm
+        /// faces and the way the elbow points, each as (out from the middle of the body, up, forward). Null: a plain stroke.</summary>
+        public Func<int, float, float, float, (Vector3 wrist, Vector3 palm, Vector3 elbow)> SwimArm { get; set; }
         /// <summary>How well the feet hold the ground here: 1 normal, lower on something slippery.</summary>
         public Func<float> Traction { get; set; }
         /// <summary>Something else keeps the run from starting (an eye held to a strong scope).</summary>
@@ -122,7 +128,10 @@ namespace GodotKit
         private Node3D _handsRoot;
         private Node3D _leftHand;
         private Node3D _rightHand;
-        private MeshInstance3D _leftSleeve, _rightSleeve;
+        private MeshInstance3D _leftSleeve, _rightSleeve;   // the old straight forearms, when the sleeve model is missing
+        private FreeSleeve _leftArm, _rightArm;
+        private readonly Vector3[] _gloveWrist = new Vector3[2], _elbows = new Vector3[2];
+        private const string FreeSleevePath = "res://assets/Models/Mani/libera/manica_libera.fbx";
         private MeshInstance3D _leftWing;
         private MeshInstance3D _rightWing;
         private GrappleGear _gear;
@@ -215,7 +224,28 @@ namespace GodotKit
             if (_bodyVisual == null) return;
             _bodyVisual.Transform = Downed
                 ? new Transform3D(new Basis(Vector3.Right, -Mathf.Pi * 0.5f), new Vector3(0f, 0.22f, 0.8f)) * _standingBody
-                : _standingBody;
+                : _lie != 0f ? Lain(_lie) * _standingBody : _standingBody;
+        }
+
+        // how far forward the body seen from outside is laid (radians, negative: the head forward): flat in a wingsuit,
+        // forward in the water as the stroke quickens, upright on its feet
+        private float _lie;
+        private const float LiePivot = 1.3f;
+
+        private static Transform3D Lain(float angle)
+        {
+            var pivot = new Vector3(0f, LiePivot, 0f);
+            var turn = new Basis(Vector3.Right, angle);
+            return new Transform3D(turn, pivot - turn * pivot);
+        }
+
+        private void LieDown(float dt)
+        {
+            float want = Swim.IsSwimming ? -Mathf.DegToRad(Mathf.Lerp(28f, 64f, Swim.Effort))
+                : -Mathf.DegToRad(78f) * Parkour.WingAmount;
+            float was = _lie;
+            _lie = Mathf.MoveToward(_lie, Downed ? 0f : want, dt * 3.5f);
+            if (!Mathf.IsEqualApprox(was, _lie)) LayBody();
         }
 
         private HumanPose _bodyPose;
@@ -293,11 +323,27 @@ namespace GodotKit
 
             var gloveMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.14f, 0.11f), Roughness = 0.72f };
 
-            _leftHand = MakeHand("LeftHand", right: false, gloveMat);
-            _rightHand = MakeHand("RightHand", right: true, gloveMat);
-            _leftSleeve = MakeSleeve("LeftSleeve");
-            _rightSleeve = MakeSleeve("RightSleeve");
-            foreach (Node3D part in new Node3D[] { _leftHand, _rightHand, _leftSleeve, _rightSleeve }) _handsRoot.AddChild(part);
+            _leftHand = MakeHand("LeftHand", right: false, gloveMat, out _gloveWrist[0]);
+            _rightHand = MakeHand("RightHand", right: true, gloveMat, out _gloveWrist[1]);
+            _handsRoot.AddChild(_leftHand);
+            _handsRoot.AddChild(_rightHand);
+            _leftArm = FreeSleeve.Make(FreeSleevePath, "LeftArm");
+            _rightArm = FreeSleeve.Make(FreeSleevePath, "RightArm");
+            if (_leftArm != null && _rightArm != null)
+            {
+                _handsRoot.AddChild(_leftArm);
+                _handsRoot.AddChild(_rightArm);
+            }
+            else
+            {
+                _leftArm?.Free();
+                _rightArm?.Free();
+                _leftArm = _rightArm = null;
+                _leftSleeve = MakeSleeve("LeftSleeve");
+                _rightSleeve = MakeSleeve("RightSleeve");
+                _handsRoot.AddChild(_leftSleeve);
+                _handsRoot.AddChild(_rightSleeve);
+            }
 
             _wingMat = new StandardMaterial3D
             {
@@ -311,15 +357,24 @@ namespace GodotKit
             _handsRoot.AddChild(_rightWing);
         }
 
-        // A single free hand (a left one; mirrored, a right one). In its own frame the fingers go along +X and the palm faces +Y.
-        private static Node3D MakeHand(string name, bool right, Material gloveMat)
+        // A single free hand (a left one; mirrored, a right one). In its own frame the fingers go along +X and the palm faces +Y;
+        // `wrist` is where the glove's cuff ends, for the sleeve to meet it.
+        private static Node3D MakeHand(string name, bool right, Material gloveMat, out Vector3 wrist)
         {
             var root = new Node3D { Name = name };
+            wrist = new Vector3(-0.05f, 0f, 0f);
             Node3D loaded = AssetLoader.InstantiateOrFallback("res://assets/Models/Mani/libera/mano_libera.fbx", () => null, gloveMat);
             if (loaded != null)
             {
                 if (right) loaded.Scale = new Vector3(1f, 1f, -1f);
                 root.AddChild(loaded);
+                if (loaded.FindChild("L_polso", true, false) is Node3D mark)
+                {
+                    Transform3D t = Transform3D.Identity;
+                    for (Node at = mark; at != null && at != root; at = at.GetParent())
+                        if (at is Node3D spatial) t = spatial.Transform * t;
+                    if (t.Origin.Length() < 0.25f) wrist = t.Origin;
+                }
             }
             else
             {
@@ -361,14 +416,42 @@ namespace GodotKit
             return cloth;
         }
 
-        // wrist, fingers and palm in the camera's frame; the forearm goes back to a shoulder below the picture
-        private void PoseHand(int i, Vector3 wrist, Vector3 fingers, Vector3 palm)
+        // The shoulders of the view, in the camera's frame (x to the side): low and a hair behind the eye, so that the upper
+        // arm stays under the lower edge of the picture and only the forearm comes into it.
+        private static readonly Vector3 Shoulder = new(0.20f, -0.36f, 0.02f);
+        private static Vector3 ShoulderOf(float side) => new(side * Shoulder.X, Shoulder.Y, Shoulder.Z);
+
+        // wrist, fingers and palm in the camera's frame; the sleeve goes from the glove's cuff to the shoulder, bending at
+        // an elbow towards `pole` (down and out when not given). `followForearm` turns the fingers that share of the way
+        // into the line of the forearm, so the hand does not break at the wrist.
+        private void PoseHand(int i, Vector3 wrist, Vector3 fingers, Vector3 palm, Vector3? pole = null, float followForearm = 0f,
+            Vector3? shoulderAt = null)
         {
+            float side = i == 0 ? -1f : 1f;
+            Vector3 shoulder = shoulderAt ?? ShoulderOf(side);
+            FreeSleeve arm = i == 0 ? _leftArm : _rightArm;
             Vector3 f = fingers.Normalized();
+            Vector3 bend = pole ?? (new Vector3(side * 0.55f, -0.8f, 0.25f) - f * 0.6f);
+            if (bend.LengthSquared() < 1e-3f) bend = new Vector3(side * 0.55f, -0.8f, 0.25f);
+            if (arm != null)
+            {
+                // nothing further than an arm reaches: the shoulder would have to leave the body to follow
+                Vector3 out_ = wrist - shoulder;
+                if (out_.Length() > arm.Reach) wrist = shoulder + out_.Normalized() * arm.Reach;
+                if (followForearm > 0f)
+                {
+                    Vector3 s = shoulder;
+                    Vector3 elbow = ViewArm.Elbow(ref s, wrist, bend.Normalized(), ViewArm.UpperArm, arm.Fore);
+                    Vector3 along = (wrist - elbow).Normalized();
+                    f = f.Slerp(along, Mathf.Clamp(followForearm, 0f, 1f)).Normalized();
+                }
+            }
             Vector3 n = palm - f * palm.Dot(f);
             n = n.LengthSquared() > 1e-4f ? n.Normalized() : f.Cross(Vector3.Right).Normalized();
-            (i == 0 ? _leftHand : _rightHand).Transform = new Transform3D(new Basis(f, n, f.Cross(n)), wrist);
-            (i == 0 ? _leftSleeve : _rightSleeve).Transform = SleevePose(wrist, f, left: i == 0);
+            Node3D hand = i == 0 ? _leftHand : _rightHand;
+            hand.Transform = new Transform3D(new Basis(f, n, f.Cross(n)), wrist);
+            if (arm != null) _elbows[i] = arm.Pose(shoulder, hand.Transform * _gloveWrist[i], bend);
+            else (i == 0 ? _leftSleeve : _rightSleeve).Transform = SleevePose(wrist, f, left: i == 0);
         }
 
         private void BuildGrappleVisual()
@@ -428,6 +511,19 @@ namespace GodotKit
             return RopeHost;
         }
 
+        private Vector3 _yankVel;
+        private float _yankLeft;
+
+        /// <summary>Hauled along (a harpoon's line): torn off any wall, rope, line or glide and carried at this velocity for
+        /// so long, then let go with a little of it. Not in the water.</summary>
+        public void Yank(Vector3 velocity, float seconds)
+        {
+            if (!_active || seconds <= 0f || Swim.IsSwimming) return;
+            Parkour.ResetAll();
+            _yankVel = velocity;
+            _yankLeft = seconds;
+        }
+
         public bool BeginRopeClimb(IRopeHost host, float depth)
         {
             if (!_active || host == null) return false;
@@ -482,7 +578,15 @@ namespace GodotKit
             if (input.CameraTogglePressed)
                 SetThirdPerson(!_thirdPerson);
             if (_thirdPerson || BodyShownToOthers)
+            {
+                if (_bodyPose != null)
+                {
+                    _bodyPose.Spread = Parkour.WingAmount;
+                    _bodyPose.SwimPhase = Swim.IsSwimming ? Swim.Phase : -1f;
+                }
                 _bodyPose?.Step(new Vector2(Velocity.X, Velocity.Z).Length(), AimOverride ?? input.AimHeld, dt);
+                LieDown(dt);
+            }
             if (Downed)
             {
                 // on the ground one only crawls and looks around
@@ -502,6 +606,18 @@ namespace GodotKit
 
             bool grapplePressed = (_altGrappleEdge || input.GrapplePressed) && !Downed;   // Alt, or R3 held on a pad
             _altGrappleEdge = false;
+
+            if (_yankLeft > 0f)
+            {
+                _yankLeft -= dt;
+                _yankVel.Y -= Gravity * 0.5f * dt;
+                Velocity = _yankVel;
+                MoveAndSlide();
+                if (_yankLeft <= 0f) Velocity = new Vector3(Velocity.X * 0.35f, Mathf.Min(Velocity.Y, 2f), Velocity.Z * 0.35f);
+                Parkour.LandingTick(this, onFoot: false, dt);
+                UpdateCameraAndVisuals(dt, input, onFoot: false);
+                return;
+            }
 
             // Legacy rope climbing compatibility (Bootstrap pressing C)
             if (_legacyRopeClimbing && !Parkour.OnRope)
@@ -607,6 +723,8 @@ namespace GodotKit
             float horizSpeed = new Vector2(vel.X, vel.Z).Length();
 
             Parkour.UpdateSlide(this, allowed: true, grounded, input.CrouchHeld, input.SprintHeld, horizSpeed, dt);
+            vel.X = Velocity.X;   // a slide that starts throws the body forward
+            vel.Z = Velocity.Z;
 
             if (grounded) _coyote = 0.13f;
             if (input.JumpPressed) _jumpWanted = 0.15f;
@@ -671,7 +789,9 @@ namespace GodotKit
                 {
                     float more = pace - horiz.Dot(wish);
                     if (more > 0f) horiz += wish * Mathf.Min(GroundAccel * grip * dt * pace, more);
-                    else horiz -= wish * Mathf.Min(-more, (carrying ? ParkourMotor.LandCarryBrake : GroundAccel * pace) * grip * dt);
+                    // faster than the pace asked for (the end of a slide, a landing, the run let go): the body comes down
+                    // to it over a moment instead of at once
+                    else horiz -= wish * Mathf.Min(-more, (carrying ? ParkourMotor.LandCarryBrake : Mathf.Min(GroundAccel * pace, OverspeedBrake)) * grip * dt);
                     Vector3 drift = horiz - wish * horiz.Dot(wish);
                     horiz -= drift * Mathf.Min(1f, 10f * grip * dt);
                 }
@@ -894,7 +1014,8 @@ namespace GodotKit
                     float release = Mathf.SmoothStep(Parkour.LastMantleVault ? 0.47f : 0.53f, 0.82f, pr);
                     float plant = Parkour.LastMantleVault && !lead ? 0f : reach * (1f - release);
                     Vector3 onEdge = _camera.ToLocal(Parkour.MantleHandPos + across * (side * 0.17f) + Vector3.Up * 0.03f - direction * 0.07f);
-                    var rest = new Vector3(side * 0.25f, -0.54f, -0.30f);
+                    var rest = new Vector3(side * 0.25f, -0.50f, -0.32f);
+                    plant *= InView(onEdge);
                     PoseHand(i, rest.Lerp(onEdge, plant), new Vector3(0f, 0.35f, -1f).Lerp(view * direction, plant), new Vector3(0f, -1f, -0.35f).Lerp(view * Vector3.Down, plant));
                 }
                 return;
@@ -902,14 +1023,18 @@ namespace GodotKit
 
             if (!Parkour.OnClimbWall && Parkour.WingAmount > 0.02f)
             {
+                // the arms open wide and a little forward, palms down, the hands at the edges of the picture; the cloth
+                // goes from the arm down to the hip
                 float amt = Parkour.WingAmount;
                 float bank = Parkour.WingBankDeg;
-                Vector3 lPos = new Vector3(-0.24f, -0.42f, -0.38f).Lerp(new Vector3(-0.55f, -0.21f + bank * 0.003f, -0.64f), amt);
-                Vector3 rPos = new Vector3(0.24f, -0.42f, -0.38f).Lerp(new Vector3(0.55f, -0.21f - bank * 0.003f, -0.64f), amt);
-                PoseHand(0, lPos, new Vector3(-0.82f, -0.16f, -0.52f), Vector3.Down);
-                PoseHand(1, rPos, new Vector3(0.82f, -0.16f, -0.52f), Vector3.Down);
-                UpdateWingMesh(_leftWing, -1f, lPos, amt);
-                UpdateWingMesh(_rightWing, 1f, rPos, amt);
+                for (int i = 0; i < 2; i++)
+                {
+                    float side = i == 0 ? -1f : 1f;
+                    Vector3 wrist = new Vector3(side * 0.27f, -0.45f, -0.34f)
+                        .Lerp(new Vector3(side * 0.46f, -0.14f - side * bank * 0.004f, -0.47f), amt);
+                    PoseHand(i, wrist, new Vector3(side * 0.75f, -0.05f, -0.65f), Vector3.Down, new Vector3(side * 0.35f, -0.9f, 0.3f));
+                    UpdateWingMesh(i == 0 ? _leftWing : _rightWing, side, wrist, _elbows[i], amt);
+                }
                 return;
             }
 
@@ -942,12 +1067,28 @@ namespace GodotKit
                 for (int i = 0; i < 2; i++)
                 {
                     float side = i == 0 ? -1f : 1f;
+                    var stroke = SwimArm?.Invoke(i, p, eff, sub);
+                    if (stroke.HasValue)
+                    {
+                        var (w, palm, elbow) = stroke.Value;
+                        // the stroke's numbers are from a shoulder at the water: that shoulder is put forward and low, and the
+                        // stroke made a little shorter and shallower, so that one hand or the other is nearly always in view
+                        // under the water the eye looks along the stroke: the shoulders come up so the breaststroke's
+                        // hands are seen reaching out in front of the face
+                        float deep = Mathf.SmoothStep(0.35f, 0.75f, sub);
+                        var shoulder = new Vector3(side * 0.20f, Mathf.Lerp(-0.32f, -0.17f, deep), -0.06f);
+                        Vector3 at = shoulder + new Vector3(side * w.X, w.Y * 0.8f, -w.Z * Mathf.Lerp(0.85f, 1f, deep));
+                        // the body's shoulder sits a little lower and further back than the stroke's (under the picture)
+                        PoseHand(i, at, at - shoulder, new Vector3(side * palm.X, palm.Y, -palm.Z),
+                            new Vector3(side * elbow.X, elbow.Y, -elbow.Z), followForearm: 0.8f, shoulderAt: shoulder + new Vector3(0f, -0.04f, 0.08f));
+                        continue;
+                    }
                     float armP = sub > 0.5f ? p : Mathf.PosMod(p + i * 0.5f, 1f);
                     float ang = armP * Mathf.Tau;
                     Vector3 target = sub > 0.5f
                         ? new Vector3(side * (0.14f + 0.18f * Mathf.Sin(ang)), -0.26f - 0.12f * Mathf.Cos(ang), -0.42f - 0.16f * Mathf.Cos(ang))
                         : new Vector3(side * (0.22f + 0.08f * Mathf.Sin(ang)), -0.28f + 0.14f * Mathf.Sin(ang) * eff, -0.36f - 0.24f * Mathf.Cos(ang) * eff);
-                    PoseHand(i, target, new Vector3(-side * 0.12f, -0.2f, -1f), new Vector3(side * (sub > 0.5f ? 0.5f : 0.1f), -1f, 0f));
+                    PoseHand(i, target, new Vector3(-side * 0.12f, -0.2f, -1f), new Vector3(side * (sub > 0.5f ? 0.5f : 0.1f), -1f, 0f), followForearm: 0.6f);
                 }
                 return;
             }
@@ -969,25 +1110,33 @@ namespace GodotKit
                 Vector3 contact = hold + normal.Cross(Vector3.Up) * (side * 0.21f) + normal * 0.05f - Vector3.Up * 0.056f;
                 if (stepping) contact += normal * (0.12f * Mathf.Sin(reach * Mathf.Pi));
                 Vector3 fingers = (Vector3.Up - normal * 0.42f).Normalized();
-                float on = held * (stepping || !Parkour.OnClimbWall ? 1f : reach);
+                Vector3 onWall = _camera.ToLocal(contact - fingers * 0.07f);
+                // a hold behind the eye or right against it (the player looks away from the wall) is let go of, rather
+                // than the arm being drawn through the head
+                float on = held * (stepping || !Parkour.OnClimbWall ? 1f : reach) * InView(onWall);
                 var rest = new Vector3(side * 0.29f, -0.42f, -0.32f);
-                PoseHand(i, rest.Lerp(_camera.ToLocal(contact - fingers * 0.07f), on),
+                PoseHand(i, rest.Lerp(onWall, on),
                     new Vector3(side * 0.2f, 0.6f, -0.8f).Lerp(seen * fingers, on), new Vector3(0f, -0.8f, -0.6f).Lerp(seen * -normal, on));
             }
         }
 
-        private void UpdateWingMesh(MeshInstance3D wing, float side, Vector3 wristLocal, float amount)
+        /// <summary>1 for a point well in front of the eye (camera frame), 0 for one at it or behind it.</summary>
+        private static float InView(Vector3 local) => Mathf.SmoothStep(-0.12f, -0.30f, local.Z);
+
+        // the cloth between the arm (shoulder, elbow, wrist) and the side of the body, folded away as the suit closes
+        private void UpdateWingMesh(MeshInstance3D wing, float side, Vector3 wrist, Vector3 elbow, float amount)
         {
             if (wing == null) return;
             wing.Visible = true;
-            Vector3 shoulder = new Vector3(side * 0.18f, -0.29f, -0.35f);
-            Vector3 seam = new Vector3(side * 0.21f, -0.43f, -0.35f).Lerp(new Vector3(side * 0.13f, -0.60f, -0.79f), amount);
+            Vector3 shoulder = ShoulderOf(side);
+            if (_leftArm == null) elbow = shoulder.Lerp(wrist, 0.5f) + new Vector3(side * 0.08f, -0.1f, 0.05f);
+            Vector3 hip = shoulder + new Vector3(side * 0.10f, -0.65f, 0.15f);
+            Vector3 tail = wrist + new Vector3(-side * 0.08f, -0.24f, 0.14f) * amount;   // the cloth hangs just under the forearm, in view
 
             var st = new SurfaceTool();
             st.Begin(Mesh.PrimitiveType.Triangles);
-            st.AddVertex(shoulder);
-            st.AddVertex(wristLocal);
-            st.AddVertex(seam);
+            foreach (Vector3 v in new[] { shoulder, elbow, hip, elbow, wrist, tail, elbow, tail, hip })
+                st.AddVertex(v);
             st.GenerateNormals();
             wing.Mesh = st.Commit();
         }

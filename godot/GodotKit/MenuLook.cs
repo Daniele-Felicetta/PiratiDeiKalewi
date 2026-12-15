@@ -40,24 +40,75 @@ namespace GodotKit
         public MenuGuidePage[] Guide = Array.Empty<MenuGuidePage>();
         /// <summary>The picture, drawn on the menu's 1280 by 720 page; it may read the menu's settings.</summary>
         public Func<PauseMenuHud, Control> Picture;
+        /// <summary>The colours and type (null: brass on dark green).</summary>
+        public MenuPalette Palette;
+        /// <summary>What lies behind every page, over the whole screen; it may read the screen open and the settings. Null: the
+        /// kit's dark wall (<see cref="MenuBackdrop"/>).</summary>
+        public Func<PauseMenuHud, Control> Backdrop;
     }
 
-    /// <summary>The menus' colours, fonts and styles: brass on a very dark green, a serif for titles.</summary>
+    /// <summary>The colours and type of a game's menus (<see cref="MenuBranding.Palette"/>). The default is brass on a very
+    /// dark green with a serif for titles.</summary>
+    public sealed class MenuPalette
+    {
+        /// <summary>The accent: kickers, headings, arrows, the bookmark of the chosen entry, rules.</summary>
+        public Color Accent = new(0.69f, 0.53f, 0.30f);
+        /// <summary>Text, and the text of the entries.</summary>
+        public Color Ink = new(0.93f, 0.89f, 0.80f);
+        public Color Dim = new(0.60f, 0.70f, 0.67f);
+        public Color Warn = new(0.96f, 0.42f, 0.34f);
+        public Color Plate = new(0.11f, 0.133f, 0.129f, 0.98f);
+        public Color Chosen = new(0.29f, 0.23f, 0.13f);
+        /// <summary>The text of an entry that is chosen (on <see cref="Chosen"/>).</summary>
+        public Color ChosenInk = new(0.93f, 0.89f, 0.80f);
+        public Color Edge = new(0.64f, 0.49f, 0.28f, 0.50f);
+        /// <summary>The words round the page (house, motto, the keys, the version) and its two rules: on the backdrop itself.</summary>
+        public Color FrameAccent = new(0.69f, 0.53f, 0.30f);
+        public Color FrameDim = new(0.60f, 0.70f, 0.67f);
+        /// <summary>A note beside an entry (who plays), readable on the entry chosen or not.</summary>
+        public Color Note = new(0.69f, 0.53f, 0.30f);
+        /// <summary>The well of a text field and the track of a slider.</summary>
+        public Color Well = new(0.03f, 0.03f, 0.03f, 0.9f);
+        public string[] SerifFonts = { "Georgia", "Cambria", "Times New Roman", "serif" };
+        public string[] UtilityFonts = { "Bahnschrift", "Segoe UI", "Arial", "sans-serif" };
+    }
+
+    /// <summary>The menus' colours, fonts and styles, from the palette in use (<see cref="Use"/>).</summary>
     public static class MenuLook
     {
-        public static readonly Color Brass = new(0.69f, 0.53f, 0.30f);
-        public static readonly Color Ink = new(0.93f, 0.89f, 0.80f);
-        public static readonly Color Dim = new(0.60f, 0.70f, 0.67f);
-        public static readonly Color Warn = new(0.96f, 0.42f, 0.34f);
-        public static readonly Color Plate = new(0.11f, 0.133f, 0.129f, 0.98f);
-        public static readonly Color Chosen = new(0.29f, 0.23f, 0.13f);
-        public static readonly Color Edge = new(0.64f, 0.49f, 0.28f, 0.50f);
+        private static MenuPalette _p = new();
+
+        /// <summary>The palette the menus are drawn with from now on (null: the default).</summary>
+        public static void Use(MenuPalette palette)
+        {
+            _p = palette ?? new MenuPalette();
+            _utility = _serif = _italic = _spaced = null;
+        }
+
+        public static Color Brass => _p.Accent;
+        public static Color Ink => _p.Ink;
+        public static Color Dim => _p.Dim;
+        public static Color Warn => _p.Warn;
+        public static Color Plate => _p.Plate;
+        public static Color Chosen => _p.Chosen;
+        public static Color ChosenInk => _p.ChosenInk;
+        public static Color Edge => _p.Edge;
+        public static Color FrameAccent => _p.FrameAccent;
+        public static Color FrameDim => _p.FrameDim;
+        public static Color Note => _p.Note;
 
         private static Font _utility, _serif, _italic, _spaced;
-        public static Font Utility => _utility ??= Installed(false, "Bahnschrift", "Segoe UI", "Arial", "sans-serif");
-        public static Font Serif => _serif ??= Installed(false, "Georgia", "Cambria", "Times New Roman", "serif");
-        public static Font Italic => _italic ??= Installed(true, "Georgia", "Cambria", "Times New Roman", "serif");
+        public static Font Utility => _utility ??= Installed(false, _p.UtilityFonts);
+        public static Font Serif => _serif ??= Installed(false, _p.SerifFonts);
+        public static Font Italic => _italic ??= Installed(true, _p.SerifFonts);
         public static Font Spaced => _spaced ??= new FontVariation { BaseFont = Utility, SpacingGlyph = 3 };
+
+        /// <summary>A button drawn as chosen while it is not under the pointer (the open tab, the character in use).</summary>
+        public static void MarkChosen(Button button, float k)
+        {
+            button.AddThemeStyleboxOverride("normal", Box(Chosen, Edge, Line(k), -1, 8f * k));
+            button.AddThemeColorOverride("font_color", ChosenInk);
+        }
 
         private static Font Installed(bool italic, params string[] names) => new SystemFont { FontNames = names, FontItalic = italic };
 
@@ -102,19 +153,20 @@ namespace GodotKit
             theme.SetStylebox("pressed", "Button", pressed);
             theme.SetStylebox("hover_pressed", "Button", pressed);
             theme.SetStylebox("disabled", "Button", Box(Plate.Darkened(0.4f), new Color(Edge, 0.2f), line, -1, pad));
-            foreach (var name in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color" })
-                theme.SetColor(name, "Button", Ink);
+            theme.SetColor("font_color", "Button", Ink);
+            foreach (var name in new[] { "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color" })
+                theme.SetColor(name, "Button", ChosenInk);
             theme.SetColor("font_disabled_color", "Button", new Color(Ink, 0.35f));
             theme.SetColor("font_color", "Label", Ink);
 
-            theme.SetStylebox("slider", "HSlider", Bar(new Color(0f, 0f, 0f, 0.6f), k));
+            theme.SetStylebox("slider", "HSlider", Bar(new Color(_p.Well, 0.6f), k));
             theme.SetStylebox("grabber_area", "HSlider", Bar(Brass, k));
-            theme.SetStylebox("grabber_area_highlight", "HSlider", Bar(new Color(0.86f, 0.70f, 0.42f), k));
+            theme.SetStylebox("grabber_area_highlight", "HSlider", Bar(Brass.Lightened(0.3f), k));
             theme.SetIcon("grabber", "HSlider", Knob(Ink, 9f * k, 24f * k));
-            theme.SetIcon("grabber_highlight", "HSlider", Knob(Colors.White, 11f * k, 28f * k));
+            theme.SetIcon("grabber_highlight", "HSlider", Knob(Ink.Lightened(0.6f), 11f * k, 28f * k));
             theme.SetIcon("grabber_disabled", "HSlider", Knob(Dim, 9f * k, 24f * k));
 
-            theme.SetStylebox("normal", "LineEdit", Box(new Color(0.03f, 0.03f, 0.03f, 0.9f), Edge, line, -1, pad));
+            theme.SetStylebox("normal", "LineEdit", Box(_p.Well, Edge, line, -1, pad));
             theme.SetStylebox("focus", "LineEdit", Box(Colors.Transparent, Brass, line * 2, -1, pad));
             theme.SetColor("font_color", "LineEdit", Ink);
             theme.SetColor("font_placeholder_color", "LineEdit", new Color(Dim, 0.6f));
@@ -216,7 +268,7 @@ namespace GodotKit
         {
             var label = new Label { Text = glyph, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
             label.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(26f * k));
-            label.AddThemeColorOverride("font_color", MenuLook.Brass);
+            label.AddThemeColorOverride("font_color", MenuLook.Note);
             label.AnchorLeft = label.AnchorRight = side;
             label.AnchorBottom = 1f;
             label.OffsetLeft = (side > 0f ? -46f : 6f) * k;

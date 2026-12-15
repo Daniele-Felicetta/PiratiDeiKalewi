@@ -23,6 +23,8 @@ namespace DesertPrototype
         public Action<float, Vector3, string> Hurt;
         /// <summary>Their legs go heavy for so many seconds.</summary>
         public Action<float> Sedate;
+        /// <summary>Hauled along at this velocity for so many seconds (a harpoon's line).</summary>
+        public Action<Vector3, float> Yank;
         public Func<float> Height = () => 1.75f;
         /// <summary>Where their body is at that height above the feet (a lean takes the head out of cover).</summary>
         public Func<float, Vector3> Body;
@@ -92,6 +94,8 @@ namespace DesertPrototype
             public DesertTarget Quarry;
             /// <summary>After a music box, not after a player.</summary>
             public bool Lured;
+            /// <summary>Where its bombs leave from instead of its hand (a ship's rail), given the hand and the quarry's feet.</summary>
+            public Func<Vector3, Vector3, Vector3> ThrowFrom;
         }
 
         private sealed class TrackedSniper
@@ -371,7 +375,7 @@ namespace DesertPrototype
 
             // what they threw or left behind goes with them
             foreach (Node child in GetChildren())
-                if (child is DesertBolt or DesertToxicCloud) child.QueueFree();
+                if (child is DesertBolt or DesertToxicCloud or DesertBomb or DesertHarpoon) child.QueueFree();
 
             _arriving.Clear();
             _holdings.Clear();
@@ -648,11 +652,16 @@ namespace DesertPrototype
 
                 string kind = DesertBestiary.PickDesert(new PryingEyes.Proc.Rng(_rng.Next(1, 1 << 28)), PryingEyes.Proc.Theme.Albergo, danger);
                 if (DesertBestiary.IsFlying(kind) && !night) kind = "Monaco";   // the eyes come out at night
-                EnemyRig rig = kind is "Soldato" or "Predone"
+                bool armed = kind is "Soldato" or "Predone";
+                if (!armed) kind = Recast(kind, c);
+                // Pirati dei Kalewi: boarders come down from the sky, by night when awake and now and then by day
+                if (kind == Corsairs.Boarder && (awake || _rng.NextDouble() < 0.35) && TryBoarding(around)) return;
+                EnemyRig rig = armed
                     ? SpawnGunman(kind == "Soldato" ? GunmanKind.Soldato : GunmanKind.Predone, c, dormant: !awake)
                     : SpawnEnemy(kind, DesertBestiary.IsFlying(kind) ? c + Vector3.Up * 1.8f : c, dormant: !awake);
                 Roam(rig);
                 if (rig != null && !awake && !rig.IsFlying) rig.SetHomeBounds(new Vector2(c.X - 11f, c.Z - 11f), new Vector2(c.X + 11f, c.Z + 11f));
+                if (kind == Corsairs.Drowned) MoreDrowned(rig, c, awake);
                 return;
             }
         }
@@ -836,7 +845,7 @@ namespace DesertPrototype
             }
         }
 
-        private void SpawnGuard((long, int) unit, SiteGuard g)
+        private EnemyRig SpawnGuard((long, int) unit, SiteGuard g, bool quiet = false)
         {
             EnemyRig rig;
             Func<float, float> tougher = hp => hp * g.HpMul;
@@ -848,7 +857,7 @@ namespace DesertPrototype
             else
                 rig = SpawnEnemy(g.Kind, DesertBestiary.IsFlying(g.Kind) ? g.Position + Vector3.Up * 1.6f : g.Position, dormant: true,
                     health: tougher);
-            if (rig == null) return;
+            if (rig == null) return null;
 
             rig.MoveSpeed *= g.SpeedMul;
             if (!rig.IsFlying) rig.SetHomeBounds(g.HomeMin, g.HomeMax);
@@ -862,9 +871,10 @@ namespace DesertPrototype
             rig.NavigationLayers = IndoorNavLayer;
             HoldingOf(unit).Guards.Add(rig);
 
-            if (g.LordTitle == null) return;
+            if (g.LordTitle == null || quiet) return rig;
             OnPlaceLord?.Invoke(Nearest(g.Position)?.Seat ?? 0, g.LordTitle);
             OnPlaySound?.Invoke("boss_roar", g.Position, 0.8f, 0.85f);
+            return rig;
         }
 
         /// <summary>The Conte (the fourth branch) wears a darker purple than the Cardinal.</summary>
@@ -892,6 +902,7 @@ namespace DesertPrototype
         public EnemyRig SpawnEnemy(string kindName, Vector3 pos, bool dormant = true, int branchOverride = -1, string customBossTitle = null,
             Func<float, float> health = null, int round = 0, bool boss = false, Color? tint = null)
         {
+            kindName = Recast(kindName, pos);
             Species kind = DesertBestiary.Of(kindName);
             float danger = Danger(pos.X, pos.Z);
             int branch = branchOverride >= 0 ? branchOverride : DropBranch(pos);
@@ -942,6 +953,7 @@ namespace DesertPrototype
                 CastCooldown = kind.CastCooldown,
                 ShootRange = 18f,
                 SpottedEvery = kind.SpottedEvery,
+                Strikes = kind.Strikes,
                 VisualTintR = tint?.R ?? 1f,
                 VisualTintG = tint?.G ?? 1f,
                 VisualTintB = tint?.B ?? 1f,
@@ -1177,6 +1189,7 @@ namespace DesertPrototype
 
             rig.OneShot = () => InstaKillActive;
             rig.OnKilled = r => HandleEnemyKilled(tracked);
+            WireCorsair(tracked);
         }
 
         // ------------------------------------------------------------------ Bolts & the plague
@@ -1687,7 +1700,9 @@ namespace DesertPrototype
 
                 // lost for a while: they go back to rest where they are (Unity's WakeTick)
                 float leash = r.IsBoss ? LeashBoss : LeashDist;
-                if (r.IsAwake && dist > leash && !DesertMode.Suspended)
+                if (r.Behavior == EnemyBehaviorKind.Hauler)
+                    r.FarTime = 0f;     // a hauler goes where its ship goes: the ship sends it away
+                else if (r.IsAwake && dist > leash && !DesertMode.Suspended)
                 {
                     r.FarTime += 0.25f;
                     if (r.FarTime >= LeashSeconds) r.Doze();

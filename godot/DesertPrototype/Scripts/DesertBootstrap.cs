@@ -498,6 +498,27 @@ namespace DesertPrototype
             if (_splitFlag > 1) StartSplitScreen(_splitFlag, p1Pad: false);
             if (_perfSeats > 0) StartPerfProbe();
 
+            if (_armShotsDir != null)
+            {
+                RunArmShotsAndQuit();
+                return;
+            }
+            if (_menuShotsDir != null)
+            {
+                RunMenuShotsAndQuit();
+                return;
+            }
+            if (_enemyShotsDir != null)
+            {
+                RunEnemyShotsAndQuit();
+                return;
+            }
+            if (_shipShotsDir != null)
+            {
+                RunShipShotsAndQuit();
+                return;
+            }
+
             if (_hasAutotestFlag)
             {
                 _autotestWaitFrames = 3;
@@ -535,6 +556,14 @@ namespace DesertPrototype
                     _hasAutotestFlag = true;
                 else if (a == "--desertshots")
                     _hasDesertShotsFlag = true;
+                else if (a == "-armshots" && i + 1 < args.Count)
+                    _armShotsDir = args[i + 1];
+                else if (a == "-menushots" && i + 1 < args.Count)
+                    _menuShotsDir = args[i + 1];
+                else if (a == "-enemyshots" && i + 1 < args.Count)
+                    _enemyShotsDir = args[i + 1];
+                else if (a == "-shipshots" && i + 1 < args.Count)
+                    _shipShotsDir = args[i + 1];
                 else if (a == "--headless")
                     _hasHeadlessFlag = true;
                 else ParsePerfArgument(args, i);
@@ -543,7 +572,8 @@ namespace DesertPrototype
             if (DisplayServer.GetName() == "headless")
                 _hasHeadlessFlag = true;
 
-            _isAutomated = _hasAutotestFlag || _hasDesertShotsFlag || _hasHeadlessFlag || _perfSeats > 0;
+            _isAutomated = _hasAutotestFlag || _hasDesertShotsFlag || _hasHeadlessFlag || _perfSeats > 0 || _armShotsDir != null || _menuShotsDir != null
+                || _enemyShotsDir != null || _shipShotsDir != null;
         }
 
         private void BuildMaterials()
@@ -778,7 +808,12 @@ namespace DesertPrototype
                     Name = "SkyIslands",
                     Enemies = _enemies,
                     WorldServices = _worldRouter,
-                    OnBanner = (seat, title, line) => SeatAt(seat).Hud?.ShowBanner(title, line)
+                    OnBanner = (seat, title, line) => SeatAt(seat).Hud?.ShowBanner(title, line),
+                    GetPlayers = () => _playerList,
+                    HomeIsland = () => _island != null && IsInstanceValid(_island)
+                        ? _island.GlobalPosition + new Vector3(DesertIsland.PlateauCentreX, DesertIsland.FloorY, DesertIsland.PlateauCentreZ)
+                        : null,
+                    ShipsSail = !_isAutomated
                 };
                 _worldRoot.AddChild(_skyIslands);
                 _skyIslands.Build(Seed, growth, _islandMat);

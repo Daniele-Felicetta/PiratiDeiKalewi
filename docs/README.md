@@ -33,6 +33,8 @@ name are not part of this repository.
 | [asset-audit.md](game/asset-audit.md) | Follow-up to the November asset audit, including the missing room-kit models, prop and material changes, before and after geometry counts, and decisions about replacements and variants. |
 | [medusa.md](game/medusa.md) | The flying jellyfish: the Blender model (66,000 triangles, 240 bones), its textures, the code that animates it, the effects of its attack, how to make it again and what is checked. |
 | [horde-variants.md](game/horde-variants.md) | The plague bearer, flagellant, statue and cardinal; blood. |
+| [sky-ships.md](game/sky-ships.md) | The pirates' island-ships: they come without end, hauled over the sand by men who can be killed, follow their course and hunt a captain for a while; their three floors (deck, hold dug in the rock, gun deck hung under it) and the stairwell; broadsides, bombs and boarders; boarding by the stern rope and taking them; code and checks. |
+| [corsairs.md](game/corsairs.md) | Pirati dei Kalewi's own enemies in place of the old ones: who replaces whom, the dune shark, the harpooner, the grenadier, the powder keg, the boarders, the drowned that get up again and the lookout parrot, their rules, bodies and checks. |
 | [gunmen.md](game/gunmen.md) | The people who shoot: sand raiders and soldiers in powered suits in the desert (guards and patrols) and in the waves, the snipers of the towers (warning, range, how to dodge them), their weapons, models, co-op and checks. |
 | [equipment-and-trials.md](game/equipment-and-trials.md) | Holy water and the music box, the trial of each wave, the glass eyes, the reliquary mine. |
 | [door-traps.md](game/door-traps.md) | Fire and lightning levers on bought doorways. |
