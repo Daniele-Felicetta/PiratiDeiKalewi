@@ -19,5 +19,7 @@
     <Compile Include="../../godot/Rules/Editions/Edition.cs" />
     <Compile Include="../../godot/Rules/Editions/PirateText.cs" />
     <Compile Include="../../godot/Rules/Editions/PirateIslands.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateTraits.cs" />
+    <Compile Include="../../godot/Rules/Editions/PirateBounties.cs" />
   </ItemGroup>
 </Project>

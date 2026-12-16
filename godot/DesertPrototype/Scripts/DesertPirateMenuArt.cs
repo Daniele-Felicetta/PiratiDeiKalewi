@@ -51,7 +51,7 @@ namespace DesertPrototype
     public sealed partial class PirateBackdrop : Control
     {
         public PauseMenuHud Menu;
-        private float _time, _next;
+        private float _time;
         private MenuScreen _drawnFor = MenuScreen.Hidden;
 
         private bool Moving => Menu.Settings.MotionIntensity > 0.01f;
@@ -61,8 +61,7 @@ namespace DesertPrototype
             if (!IsVisibleInTree()) return;
             bool screenChanged = Menu.CurrentScreen != _drawnFor;
             if (Moving) _time += (float)delta;
-            if (!screenChanged && (!Moving || _time < _next)) return;
-            _next = _time + 1f / 20f;
+            if (!screenChanged && !Moving) return;
             QueueRedraw();
         }
 
@@ -87,11 +86,33 @@ namespace DesertPrototype
             }
             DrawRect(new Rect2(0f, horizonY, size.X, size.Y - horizonY), PirateMenuLook.Horizon);
 
-            // the sun going down behind the island-ship, and its glow
+            // the sun going down behind the island-ship, its god rays and its glow
+            // subtle dusk stars in the upper sky
+            for (int i = 0; i < 32; i++)
+            {
+                float sx = (0.5f + 0.49f * PirateMenuLook.Noise(i, 51f)) * 1280f;
+                float sy = (0.04f + 0.28f * Mathf.Abs(PirateMenuLook.Noise(i, 63f))) * 720f;
+                float twinkle = 0.45f + 0.55f * Mathf.Sin(t * (1.2f + (i % 5) * 0.4f) + i * 2.1f);
+                float alpha = (1f - sy / 250f) * 0.55f * twinkle;
+                if (alpha > 0.04f)
+                    DrawCircle(P(sx, sy), (0.9f + (i % 3) * 0.35f) * k, new Color(1f, 0.94f, 0.80f, alpha));
+            }
             Vector2 sun = P(1060f, 488f);
+            for (int i = 0; i < 7; i++)
+            {
+                float a = -Mathf.Pi * 0.95f + i * 0.27f + Mathf.Sin(t * 0.12f + i) * 0.025f;
+                float spread = 0.045f + (i % 2) * 0.02f;
+                float reach = (360f + (i % 3) * 110f) * k;
+                DrawColoredPolygon(new[]
+                {
+                    sun,
+                    sun + Vector2.FromAngle(a - spread) * reach,
+                    sun + Vector2.FromAngle(a + spread) * reach
+                }, new Color(1f, 0.82f, 0.48f, 0.026f));
+            }
             for (int i = 8; i >= 1; i--)
-                DrawCircle(sun, (34f + i * 26f) * k, new Color(1f, 0.78f, 0.45f, 0.035f));
-            DrawCircle(sun, 34f * k, new Color(1f, 0.90f, 0.66f));
+                DrawCircle(sun, (34f + i * 26f) * k, new Color(1f, 0.78f, 0.45f, 0.038f));
+            DrawCircle(sun, 34f * k, new Color(1f, 0.92f, 0.70f));
 
             // long streaks of cloud, lit from below
             for (int i = 0; i < 9; i++)
@@ -108,10 +129,22 @@ namespace DesertPrototype
             FarIsland(P(640f, 150f + Bob(t, 1.7f) * 2f), 0.32f * k, t, 2f);
             FarIsland(P(1215f, 268f + Bob(t, 2.6f) * 2.5f), 0.42f * k, t, 3f);
 
-            // three ranks of dunes
-            Dunes(size, origin, k, 520f, 16f, 0.012f, 1f, new Color(0.67f, 0.36f, 0.22f));
-            Dunes(size, origin, k, 572f, 22f, 0.009f, 2f, new Color(0.45f, 0.22f, 0.15f));
-            Dunes(size, origin, k, 640f, 26f, 0.006f, 3f, new Color(0.24f, 0.12f, 0.085f));
+            // three ranks of dunes with warm dusk rim light along their crests
+            Dunes(size, origin, k, 520f, 16f, 0.012f, 1f, new Color(0.67f, 0.36f, 0.22f), new Color(1f, 0.76f, 0.44f, 0.28f));
+            Dunes(size, origin, k, 572f, 22f, 0.009f, 2f, new Color(0.45f, 0.22f, 0.15f), new Color(0.95f, 0.60f, 0.32f, 0.22f));
+            Dunes(size, origin, k, 640f, 26f, 0.006f, 3f, new Color(0.24f, 0.12f, 0.085f), new Color(0.75f, 0.42f, 0.24f, 0.16f));
+
+            // wind-borne desert sand motes and warm embers drifting obliquely
+            for (int i = 0; i < 42; i++)
+            {
+                float speed = 18f + (i % 5) * 9f;
+                float u = Mathf.PosMod(PirateMenuLook.Noise(i, 81f) * 640f + 640f + t * speed, 1340f) - 30f;
+                float v = Mathf.PosMod(PirateMenuLook.Noise(i, 92f) * 360f + 360f - t * (speed * 0.22f) + Mathf.Sin(t * 1.1f + i) * 10f, 740f) - 10f;
+                bool ember = i % 5 == 0;
+                float a = (ember ? 0.42f : 0.22f) * (0.6f + 0.4f * Mathf.Sin(t * 2.4f + i));
+                Color c = ember ? new Color(1f, 0.68f, 0.30f, a) : new Color(0.98f, 0.86f, 0.64f, a);
+                DrawCircle(P(u, v), (ember ? 1.8f : 1.1f) * k, c);
+            }
 
             // the sailcloth of the page
             switch (Menu.CurrentScreen)
@@ -175,19 +208,28 @@ namespace DesertPrototype
                 at + new Vector2(-60f, -150f) * s, at + new Vector2(40f, -150f) * s,
                 at + new Vector2(46f + fill, -95f) * s, at + new Vector2(-66f + fill, -95f) * s
             }, new Color(0.45f, 0.26f, 0.24f, 0.9f));
+            // warm tiny lantern glows along the far deck
+            float glow = 0.7f + 0.3f * Mathf.Sin(t * 4.2f + seed * 3f);
+            DrawCircle(at + new Vector2(-68f, -14f) * s, 5.5f * s, new Color(1f, 0.72f, 0.32f, 0.22f * glow));
+            DrawCircle(at + new Vector2(-68f, -14f) * s, 2.2f * s, new Color(1f, 0.88f, 0.55f, 0.85f * glow));
+            DrawCircle(at + new Vector2(48f, -14f) * s, 4.5f * s, new Color(1f, 0.72f, 0.32f, 0.18f * glow));
         }
 
-        private void Dunes(Vector2 size, Vector2 origin, float k, float baseY, float amplitude, float frequency, float seed, Color colour)
+        private void Dunes(Vector2 size, Vector2 origin, float k, float baseY, float amplitude, float frequency, float seed, Color colour, Color rim)
         {
             var points = new List<Vector2> { new(0f, size.Y) };
+            var crest = new List<Vector2>();
             for (float x = 0f; x <= size.X + 8f; x += 8f)
             {
                 float u = (x - origin.X) / k;
                 float y = baseY + Mathf.Sin(u * frequency + seed * 2.1f) * amplitude + Mathf.Sin(u * frequency * 2.7f + seed) * amplitude * 0.35f;
-                points.Add(new Vector2(x, origin.Y + y * k));
+                var pt = new Vector2(x, origin.Y + y * k);
+                points.Add(pt);
+                crest.Add(pt);
             }
             points.Add(size);
             DrawColoredPolygon(points.ToArray(), colour);
+            if (crest.Count >= 2) DrawPolyline(crest.ToArray(), rim, Mathf.Max(1.2f, 2f * k), true);
         }
 
         // a patch of sailcloth: a shadow, frayed edges, the weave, the seams of its panels, a stitched hem and a brass
@@ -269,10 +311,25 @@ namespace DesertPrototype
                 DrawLine(c, c + new Vector2(outward.X * 16f, outward.Y * 12f) * k, PirateMenuLook.Rope, 3f * k, true);
                 DrawLine(c + new Vector2(outward.X * 16f, outward.Y * 12f) * k, c + new Vector2(outward.X * 19f, outward.Y * 22f) * k, PirateMenuLook.Rope, 2f * k, true);
                 DrawCircle(c, 6.5f * k, PirateMenuLook.Grommet);
+                DrawArc(c, 5.2f * k, -2.4f, -0.5f, 10, new Color(1f, 0.90f, 0.65f, 0.65f), 1.4f * k, true);
                 DrawCircle(c, 3.4f * k, PirateMenuLook.Tar);
             }
 
             if (!seal) return;
+            // subtle nautical compass rose watermark etched onto the main sailcloth
+            Vector2 rose = P(r.Position.X + r.Size.X * 0.78f, r.Position.Y + r.Size.Y * 0.34f);
+            var inkFaint = new Color(0.28f, 0.18f, 0.09f, 0.09f);
+            DrawArc(rose, 54f * k, 0f, Mathf.Tau, 48, inkFaint, 1.3f * k, true);
+            DrawArc(rose, 42f * k, 0f, Mathf.Tau, 36, inkFaint, 1f * k, true);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.Pi * 0.25f;
+                float len = i % 2 == 0 ? 64f : 38f;
+                Vector2 tip = rose + Vector2.FromAngle(a) * len * k;
+                Vector2 sideL = rose + Vector2.FromAngle(a - 0.22f) * 11f * k;
+                Vector2 sideR = rose + Vector2.FromAngle(a + 0.22f) * 11f * k;
+                DrawColoredPolygon(new[] { rose, sideL, tip, sideR }, inkFaint);
+            }
             // the crew's seal in red wax, a K pressed into it, over the top right corner
             Vector2 s = P(r.End.X - 34f, r.Position.Y + 44f);
             var blob = new Vector2[28];
@@ -295,7 +352,7 @@ namespace DesertPrototype
         public PauseMenuHud Menu;
 
         private static readonly Vector2 Centre = new(935f, 262f);   // on the page
-        private const float Scale = 0.82f;                            // of the drawing below, so it clears the note and the header
+        private new const float Scale = 0.82f;                        // of the drawing below, so it clears the note and the header
         private Vector2 _mouse;
         private float _time, _lean, _stirred = -10f;
 
@@ -364,17 +421,70 @@ namespace DesertPrototype
             float flicker = Menu.Settings.MotionIntensity > 0.01f ? 0.85f + 0.15f * Mathf.Sin(t * 7f) * Mathf.Sin(t * 3.1f) : 1f;
             for (int i = 0; i < 3; i++)
             {
+                Vector2 win = U(-192f + i * 26f, -17f);
+                DrawCircle(win, 18f * k, new Color(1f, 0.74f, 0.34f, 0.14f * flicker));
                 DrawRect(new Rect2(U(-200f + i * 26f, -26f), U(16f, 18f)), new Color(1f, 0.78f, 0.40f, flicker));
                 DrawRect(new Rect2(U(-200f + i * 26f, -26f), U(16f, 18f)), new Color(0.22f, 0.12f, 0.07f), false, line);
+            }
+            // gentle cookhouse smoke curls drifting from the stern
+            for (int i = 0; i < 5; i++)
+            {
+                float age = Mathf.PosMod(t * 0.45f + i * 0.2f, 1f);
+                Vector2 puff = U(-168f + age * 52f + Mathf.Sin(t * 2f + i) * 6f, -50f - age * 54f);
+                DrawCircle(puff, (4f + age * 11f) * k, new Color(0.88f, 0.78f, 0.68f, (1f - age) * 0.16f));
+            }
+            // swinging bow and stern brass lanterns
+            foreach (float lx in new[] { -214f, 108f })
+            {
+                float swing = Menu.Settings.MotionIntensity > 0.01f ? Mathf.Sin(t * 2.2f + lx * 0.05f) * 4f : 0f;
+                Vector2 hook = U(lx, lx < 0f ? -46f : -6f);
+                Vector2 lamp = hook + U(swing, 14f);
+                DrawLine(hook, lamp, new Color(0.18f, 0.10f, 0.06f), 1.4f * line, true);
+                DrawCircle(lamp, 16f * k, new Color(1f, 0.72f, 0.30f, 0.20f * flicker));
+                DrawCircle(lamp, 4.2f * k, new Color(1f, 0.88f, 0.56f, 0.95f * flicker));
             }
             DrawLine(U(-214f, -46f), U(-122f, -46f), new Color(0.22f, 0.12f, 0.07f), 2f * line);
             for (int i = 0; i <= 8; i++) DrawLine(U(-150f + i * 31f, 4f), U(-150f + i * 31f, -8f), new Color(0.22f, 0.12f, 0.07f), line);
             DrawLine(U(-150f, -8f), U(100f, -8f), new Color(0.22f, 0.12f, 0.07f), line);
 
-            // three masts with their yards and sails, bellied by the wind
+            // three masts with their yards and sails, bellied by the wind (coloured by the captain's chosen island)
+            int growth = Facades.FacadeKit.SailKind;
             var mast = new Color(0.20f, 0.11f, 0.06f);
-            var sail = new Color(0.92f, 0.84f, 0.68f);
-            var shade = new Color(0.72f, 0.57f, 0.42f);
+            var sail = growth == 1 ? new Color(0.76f, 0.22f, 0.16f)
+                : growth == 2 ? new Color(0.16f, 0.14f, 0.15f)
+                : new Color(0.92f, 0.84f, 0.68f);
+            var shade = growth == 1 ? new Color(0.52f, 0.13f, 0.10f)
+                : growth == 2 ? new Color(0.08f, 0.07f, 0.09f)
+                : new Color(0.72f, 0.57f, 0.42f);
+
+            // deck flora matching the chosen island (palms, coral, glowing mushrooms)
+            if (growth == 0)
+            {
+                foreach (float px in new[] { 132f, 176f })
+                {
+                    DrawLine(U(px, 42f), U(px + 8f, -14f), new Color(0.38f, 0.23f, 0.12f), 3.5f * line, true);
+                    for (int f = -2; f <= 2; f++)
+                        DrawLine(U(px + 8f, -14f), U(px + 8f + f * 12f, -18f + MathF.Abs(f) * 5f), new Color(0.16f, 0.38f, 0.16f), 2.2f * line, true);
+                }
+            }
+            else if (growth == 1)
+            {
+                foreach (float px in new[] { 130f, 174f })
+                {
+                    var coral = new Color(0.84f, 0.24f, 0.18f);
+                    DrawLine(U(px, 42f), U(px, 4f), coral, 3.5f * line, true);
+                    DrawLine(U(px, 24f), U(px - 14f, 8f), coral, 2.5f * line, true);
+                    DrawLine(U(px, 18f), U(px + 15f, 4f), coral, 2.5f * line, true);
+                }
+            }
+            else
+            {
+                foreach (float px in new[] { 132f, 176f })
+                {
+                    DrawLine(U(px, 42f), U(px, 8f), new Color(0.72f, 0.68f, 0.58f), 3.2f * line, true);
+                    DrawCircle(U(px, 6f), 13f * k, new Color(0.32f, 0.78f, 0.66f, 0.88f));
+                }
+            }
             float wind = Menu.Settings.MotionIntensity > 0.01f ? Mathf.Sin(t * 0.9f) * 3f : 0f;
             foreach (var (x, top, sails) in new[] { (-118f, -176f, 2), (-20f, -262f, 3), (78f, -212f, 2) })
             {
@@ -391,8 +501,22 @@ namespace DesertPrototype
                         cloth.Add(U(x - half + 2f * half * j / 8f + (12f + wind) * (1f - 4f * u * u) * 0.3f, y1 + (10f + wind) * (1f - 4f * u * u)));
                     }
                     DrawColoredPolygon(cloth.ToArray(), sail);
+                    // subtle lower belly shading + stitched vertical sail panels
+                    DrawLine(U(x - half + 2f, y1 + 4f), U(x + half - 2f, y1 + 4f), new Color(shade, 0.45f), 2.4f * line, true);
                     DrawLine(U(x + half * 0.35f, y0 + 4f), U(x + half * 0.45f, y1 + 6f), shade, line, true);
                     DrawLine(U(x - half * 0.4f, y0 + 4f), U(x - half * 0.35f, y1 + 6f), shade, line, true);
+                    // Kalewi compass emblem on the mainmast middle sail
+                    if (sails == 3 && sIndex == 1)
+                    {
+                        Vector2 emb = U(x + 2f, (y0 + y1) * 0.52f);
+                        var mark = growth == 2 ? new Color(0.86f, 0.72f, 0.42f, 0.82f) : new Color(PirateMenuLook.Signal, 0.78f);
+                        DrawArc(emb, 13f * k, 0f, Mathf.Tau, 24, mark, 1.8f * line, true);
+                        for (int p = 0; p < 4; p++)
+                        {
+                            float a = p * Mathf.Pi * 0.5f;
+                            DrawLine(emb + Vector2.FromAngle(a) * 18f * k, emb - Vector2.FromAngle(a) * 18f * k, mark, 2f * line, true);
+                        }
+                    }
                 }
                 // the rigging down to the rails
                 DrawLine(U(x, top + 8f), U(x - 64f, 2f), new Color(mast, 0.6f), line, true);

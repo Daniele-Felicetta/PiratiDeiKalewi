@@ -127,6 +127,9 @@ namespace DesertPrototype
         private readonly List<HaulerRuntime> _haulers = new();
         private readonly List<Site> _avoidScratch = new(16);
 
+        public Func<DesertSkyIslandSystem> GetSkyIslands { get; set; }
+        public IReadOnlyList<IslandCannonNode> Cannons => _cannons;
+        private readonly List<IslandCannonNode> _cannons = new();
         private DesertIslandLift _lift;
         private DesertIslandSlide _slide;
 
@@ -267,6 +270,7 @@ namespace DesertPrototype
 
             // 6. Hire Bell + Board + Ledger & Halt Lever
             BuildHireAndHaltPosts();
+            if (PryingEyes.Edition.Pirate) BuildDeckCannons();
 
             // 7. Physical Lift & Slide Subsystems
             _lift = new DesertIslandLift { Name = "IslandLift" };
@@ -304,6 +308,33 @@ namespace DesertPrototype
 
             if (MotionEvents != null)
                 MotionEvents.IslandCarrierNode = this;
+        }
+
+        private void BuildDeckCannons()
+        {
+            _cannons.Clear();
+            float y = DesertIsland.FloorY + DesertIsland.DeckY;
+            (float x, float z, float yaw)[] mounts =
+            {
+                (DesertIsland.PlateauX0 + 4.5f, 12f, Mathf.Pi * 0.5f),
+                (DesertIsland.PlateauX0 + 4.5f, 44f, Mathf.Pi * 0.5f),
+                (DesertIsland.PlateauX1 - 4.5f, 12f, -Mathf.Pi * 0.5f),
+                (DesertIsland.PlateauX1 - 4.5f, 44f, -Mathf.Pi * 0.5f)
+            };
+            for (int i = 0; i < mounts.Length; i++)
+            {
+                var c = new IslandCannonNode
+                {
+                    Name = $"IslandCannon_{i}",
+                    Position = new Vector3(mounts[i].x, y, mounts[i].z),
+                    Rotation = new Vector3(0f, mounts[i].yaw, 0f),
+                    GetSkyIslands = () => GetSkyIslands?.Invoke(),
+                    OnPlaySound = (id, pos, vol, pitch) => GetAudio?.Invoke()?.PlayEvent(id, pos, vol, pitch),
+                    OnNotice = EmitNotice
+                };
+                AddChild(c);
+                _cannons.Add(c);
+            }
         }
 
         private float GetGroundY(float x, float z) =>
@@ -699,9 +730,16 @@ namespace DesertPrototype
             dt = Mathf.Min(dt, 0.1f);
             _clock += dt;
 
-            // Advance island along -Z
+            // Advance island along -Z (with Pirati dei Kalewi island trait HaulSpeedMult + dynamic DesertWind sail boost)
             Vector3 before = Position;
-            DesertIsland.Advance(ref _path, ref _speed, HaulersHired, Halted, dt, HoldIsland);
+            float haulMult = PryingEyes.PirateTraits.Of(Facades.FacadeKit.SailKind).HaulSpeedMult;
+            DesertIsland.Advance(ref _path, ref _speed, HaulersHired, Halted, dt * haulMult, HoldIsland);
+            if (!Halted && HaulersHired > 0 && !HoldIsland && PryingEyes.Edition.Pirate)
+            {
+                DesertWind.Sample(_seed, _clock * 0.02f, 0f, out float wYaw, out float wStr);
+                float windPush = MathF.Max(0f, DesertWind.SailBoost(0f, wYaw, wStr) * 0.45f);
+                _path = MathF.Min(DesertIsland.MaxPath, _path + windPush * dt);
+            }
             Position = new Vector3(DesertIsland.OffsetX, 0f, DesertIsland.OffsetZ(_path));
             _delta = Position - before;
 
@@ -867,6 +905,8 @@ namespace DesertPrototype
             h.Ease = Mathf.MoveToward(h.Ease, (easy || h.Sit > 0.15f) ? 1f : 0f, dt * (easy ? 0.8f : 1.5f));
 
             float pullYaw = Mathf.Atan2(-(p.X - tie.X), -(p.Z - tie.Z));
+            if (DesertWorld.LakeAt(p.X, p.Z, out DesertLake haulerLake, out _))
+                p.Y = Mathf.Max(p.Y, haulerLake.Surface - 1f);
             h.YawRad = first ? pullYaw : Mathf.LerpAngle(h.YawRad, pullYaw, 1f - Mathf.Exp(-6f * dt));
             h.Root.GlobalPosition = p;
             h.Root.Rotation = new Vector3(0f, h.YawRad, 0f);
@@ -888,8 +928,16 @@ namespace DesertPrototype
             bool dark = night01 > 0.28f;
             if (h.Lantern != null)
             {
-                h.Lantern.Visible = dark;
-                if (dark)
+                bool nearLight = false;
+                if (dark && GetPlayers?.Invoke() is { } ps)
+                    foreach (var pl in ps)
+                        if (IsInstanceValid(pl) && pl.GlobalPosition.DistanceSquaredTo(h.Root.GlobalPosition) <= 40f * 40f)
+                        {
+                            nearLight = true;
+                            break;
+                        }
+                h.Lantern.Visible = dark && nearLight;
+                if (h.Lantern.Visible)
                     h.Lantern.Position = new Vector3(-0.22f, 0.66f, -0.12f).Lerp(new Vector3(-0.48f, 0.14f, 0.05f), h.Sit);
             }
 

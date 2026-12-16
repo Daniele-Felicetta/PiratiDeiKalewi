@@ -25,7 +25,7 @@ namespace DesertPrototype
             _hudLayer = new CanvasLayer { Name = "HudLayer", Layer = 2 };
             AddChild(_hudLayer);
 
-            _p1.Hud = new GameHud { Name = "GameHud" };
+            _p1.Hud = new GameHud { Name = "GameHud", PirateMarks = Edition.Pirate };
             _hudLayer.AddChild(_p1.Hud);
 
             _p1.Minimap = new MinimapHud { Name = "Minimap", MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -49,6 +49,7 @@ namespace DesertPrototype
             _p1.HudController.Dungeon = _dungeonController;
             _p1.HudController.Project = _cathedralWorks.ProjectText;
             _p1.HudController.Timers = _enemies.PowerUpText;
+            _p1.HudController.GetTreasurePos = () => _treasures != null && _treasures.HasActiveSite ? _treasures.ActivePos : null;
 
             // split screen's cells: above the world, under the menus
             _split = new SplitView { Name = "SplitView", OverlayLayer = 1 };
@@ -111,14 +112,36 @@ namespace DesertPrototype
                     ApplyPausedUiState(false);
                 },
                 OnPauseStateChanged = paused => ApplyPausedUiState(paused),
-                GetPauseTelemetry = () => (
-                    IsSplitScreen
+                GetPauseTelemetry = () =>
+                {
+                    string rank = Edition.Pirate && _saveController?.LocalCharacter != null
+                        ? $" ({PirateBounties.RankFor(PirateBounties.GetNotoriety(_saveController.LocalCharacter)).Title})"
+                        : "";
+                    string top = IsSplitScreen
                         ? $"Schermo condiviso · {_seats.Count} giocatori · Giorno {_atmosphere.Day}"
-                        : $"{_saveController.LocalCharacter?.name} · Punti: {_worldRouter.RunPoints} · Uccisioni: {_kills} · Giorno {_atmosphere.Day}",
-                    _coop.Status),
+                        : $"{_saveController.LocalCharacter?.name}{rank} · Punti: {_worldRouter.RunPoints} · Uccisioni: {_kills} · Giorno {_atmosphere.Day}";
+                    string sub = Edition.Pirate && _bounties != null && _bounties.Count > 0
+                        ? "Taglie: " + string.Join("  ·  ", _bounties.Select(b => b.Completed ? $"{b.Title} ✓" : $"{b.Title} {b.Progress}/{b.Target}"))
+                        : _coop.Status;
+                    return (top, sub);
+                },
                 OnApplySettings = ApplySettings
             };
             _pauseMenuHud.OnUiClick = () => { if (_uiSounds) _audioDirector?.PlayUiClick(); };
+            _pauseMenuHud.OnUiHover = () => { if (_uiSounds) _audioDirector?.PlayUiHover(); };
+            _pauseMenuHud.CanRingReturnBell = () => !_returnBellUsed && _cathedralWorks?.CathedralWorks != null && _cathedralWorks.CathedralWorks.Stands("campanile");
+            _pauseMenuHud.OnRingReturnBell = () =>
+            {
+                if (_returnBellUsed || _cathedralWorks?.CathedralWorks == null || !_cathedralWorks.CathedralWorks.Stands("campanile")) return;
+                _returnBellUsed = true;
+                EjectAll();
+                if (_dungeonController.InDungeon) _dungeonController.ExitDungeon(won: false);
+                SpawnPlayerAtCathedralSteps();
+                for (int i = 1; i < _seats.Count; i++) _seats[i].Player.Teleport(SpawnPoint(i));
+                _audioDirector?.PlayEvent("bell", GetCurrentFocusPosition(), 1f, 1f);
+                _p1.Hud?.ShowBanner(Edition.T("LA CAMPANA DEL RITORNO"), Edition.T("Sei tornato al sicuro con tutto il bottino."));
+                ApplyPausedUiState(false);
+            };
             // these keep running while the menu pauses the tree
             foreach (Node n in new Node[] { _pauseMenuHud, _selectHub, _audioSynth, _audioDirector, _saveController, _coop, _coopController })
                 n.ProcessMode = ProcessModeEnum.Always;
@@ -193,7 +216,14 @@ namespace DesertPrototype
             bool full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             if (full != (s.WindowMode == 1))
                 DisplayServer.WindowSetMode(s.WindowMode == 1 ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+            if (s.WindowMode == 0 && s.ResolutionPreset > 0)
+            {
+                Vector2I[] res = { default, new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440) };
+                Vector2I want = res[Math.Clamp(s.ResolutionPreset, 1, res.Length - 1)];
+                if (DisplayServer.WindowGetSize() != want) DisplayServer.WindowSetSize(want);
+            }
             DisplayServer.WindowSetVsyncMode(s.VSync ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+            Engine.MaxFps = s.VSync ? 0 : Math.Max(0, s.MaxFps);
         }
 
         private static void SetPadLook(ISeatInputSource source, float sensitivity, bool invertY)
@@ -209,7 +239,8 @@ namespace DesertPrototype
             _menuActive = paused;
             // the menu stops the world, except online where the others go on (as in Unity)
             GetTree().Paused = paused && !(_coopController?.IsNetworkCoopActive ?? false);
-            _audioDirector?.SetMenuMode(paused);
+            bool menuThemeOn = paused && _pauseMenuHud != null && _pauseMenuHud.CurrentScreen != MenuScreen.Pause;
+            _audioDirector?.SetMenuMode(menuThemeOn);
             if (_isAutomated) return;
             bool captureMouse = !paused && (_selectHub == null || !_selectHub.IsOpen) && (_bigMap == null || !_bigMap.Visible) && _p1?.Bench == null;
             Input.MouseMode = captureMouse ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;

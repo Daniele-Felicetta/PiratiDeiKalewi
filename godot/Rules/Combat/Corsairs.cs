@@ -21,7 +21,7 @@ namespace PryingEyes.Combat
         public static readonly string[] OldKinds =
         {
             "Monaco", "Abate", "Portachiavi", "Primario", "Infermiere", "Statua", "Direttore", "Sentinella", "Appestato",
-            "Flagellante", "Maschera", "Occhio", "Veglia", "Medusa"
+            "Flagellante", "Maschera", "Occhio", "Veglia"
         };
 
         public static bool IsCorsair(string kind) => Array.IndexOf(Kinds, kind) >= 0 || kind == Hauler;
@@ -54,7 +54,6 @@ namespace PryingEyes.Combat
                 case "Maschera":
                 case "Occhio":
                 case "Veglia":
-                case "Medusa":
                     return Parrot;
                 default:
                     return kind;

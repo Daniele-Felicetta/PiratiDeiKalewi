@@ -31,6 +31,7 @@ namespace PryingEyes
             { "TURIBOLO", "BRULOTTO" },
             { "LANCIAFIAMME SACRO", "LANCIAFIAMME DI BORDO" },
             { "ALTARE-50", "BOMBARDA-50" },
+            { "PUPILLA", "CANNOCCHIALE" },
             { "P9 Pieta", "P9 Doblone" },
 
             // ------------------------------------------------ the island-ship (the cathedral) and its rooms
@@ -239,7 +240,7 @@ namespace PryingEyes
             { "Il Coro Spento", "Il Ponte Spento" },
             { "Cappelle del Piano Basso", "Cabine del Ponte Basso" },
             { "La Chiesa sotto l'Hotel", "La Nave sotto l'Hotel" },
-            { "La Navata dei Mille Occhi", "La Stiva dei Mille Occhi" },
+            { "La Navata dei Mille Occhi", "La Stiva delle Mille Lanterne" },
             { "L'Altare di Servizio", "Il Timone di Servizio" },
             { "Istituto Santa Lucia", "Lazzaretto di Punta Lucia" },
             { "La cappella dell'istituto", "La sala grande del lazzaretto" },
@@ -258,6 +259,14 @@ namespace PryingEyes
             { "La Dottoressa", "La Cerusica" },
             { "Il Reporter", "Il Cartografo" },
             { "La Cacciatrice", "La Corsara" },
+            { "Nuovo personaggio", "Nuovo capitano" },
+            { "Nessun personaggio", "Nessun capitano" },
+            { "Suona la campana del ritorno", "Suona la campana di bordo" },
+            { "LA CAMPANA DEL RITORNO", "LA CAMPANA DI BORDO" },
+            { "Sei tornato al sicuro con tutto il bottino.", "Sei tornato sull'isola con tutto il bottino." },
+            { "cattedrale", "isola-nave" },
+            { "Passata la mezzanotte: potenziamenti e rinascite tornano.", "Passata la mezzanotte: potenziamenti e ritorni di marea si rinnovano." },
+            { "Il sangue chiama sangue.", "Una ferita chiama l'altra." },
             { "Sopravvissuto: {0}", "Marinaio: {0}" },
 
             // ------------------------------------------------ perks: rum bottles instead of books

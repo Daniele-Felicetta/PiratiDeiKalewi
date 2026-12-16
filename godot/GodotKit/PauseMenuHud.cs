@@ -34,7 +34,9 @@ namespace GodotKit
     {
         // Display
         public int WindowMode { get; set; } = 0; // 0 = Windowed, 1 = Fullscreen
+        public int ResolutionPreset { get; set; } = 0; // 0 = Native, 1 = 1280x720, 2 = 1600x900, 3 = 1920x1080, 4 = 2560x1440
         public bool VSync { get; set; } = true;
+        public int MaxFps { get; set; } = 0; // 0 = unlimited, or 30/60/90/120/144/240
         // Image
         public float Brightness { get; set; } = 0.5f;
         public float VerticalFov { get; set; } = 70f;
@@ -84,10 +86,13 @@ namespace GodotKit
 
         // Backwards-compatible callbacks
         public Action OnResume { get; set; }
+        public Func<bool> CanRingReturnBell { get; set; }
+        public Action OnRingReturnBell { get; set; }
         public Action OnCycleSurvivor { get; set; }
         public Action OnSave { get; set; }
         public Action OnLoad { get; set; }
         public Action OnUiClick { get; set; }
+        public Action OnUiHover { get; set; }
         public Action OnHost { get; set; }
         public Action OnJoin { get; set; }
         public Action OnQuit { get; set; }
@@ -126,6 +131,9 @@ namespace GodotKit
         private float _k = 1f;          // how many screen pixels a unit of the page takes
         private Control _page;
         private Label _footerLabel;
+        private Control _activeScreenNode;
+        private float _screenFade = 1f;
+        private bool _suppressHoverSound;
 
         // what the game has said, kept to build the page again at another size
         private string _who = "", _stats = "", _net = "", _coopStatus = "Offline", _survivor = "", _deathText = "";
@@ -140,9 +148,10 @@ namespace GodotKit
 
         // pause
         private readonly List<Button> _pauseEntries = new();
-        private Button _survivorBtn, _saveBtn, _loadBtn, _restartBtn;
+        private Button _returnBellBtn, _survivorBtn, _saveBtn, _loadBtn, _restartBtn;
         private Label _pauseStatsLabel, _pauseNetLabel;
         private bool _restartArmed;
+        private bool _footerOnPad;
 
         // death
         private Label _deathSummaryLabel;
@@ -254,10 +263,31 @@ namespace GodotKit
             if (screen == MenuScreen.Settings) SelectSettingsPage(_settingsPage);
             if (screen == MenuScreen.Guide) SelectGuidePage(_guidePage);
             if (screen == MenuScreen.Characters) DisarmDelete();
-            _footerLabel.Text = Input.GetConnectedJoypads().Count > 0
+            UpdateFooterText();
+            _suppressHoverSound = true;
+            FocusFirst(screen);
+            _suppressHoverSound = false;
+            _activeScreenNode = _screens[screen];
+            if (Settings.MotionIntensity > 0.01f)
+            {
+                _screenFade = 0f;
+                _activeScreenNode.Modulate = new Color(1f, 1f, 1f, 0f);
+                _activeScreenNode.Position = new Vector2(0f, 10f * _k);
+            }
+            else
+            {
+                _screenFade = 1f;
+                _activeScreenNode.Modulate = Colors.White;
+                _activeScreenNode.Position = Vector2.Zero;
+            }
+        }
+
+        private void UpdateFooterText()
+        {
+            if (_footerLabel == null) return;
+            _footerLabel.Text = _footerOnPad
                 ? "CROCE / LEVETTA   NAVIGA        ·        A   SCEGLI        ·        B   INDIETRO"
                 : "WASD / FRECCE   NAVIGA        ·        INVIO   SCEGLI        ·        ESC   INDIETRO";
-            FocusFirst(screen);
         }
 
         // keys and pad always have an entry under them
@@ -288,8 +318,16 @@ namespace GodotKit
         public override void _Process(double delta)
         {
             if (!Visible) return;
+            float dt = (float)delta;
+            if (_screenFade < 1f && _activeScreenNode != null && IsInstanceValid(_activeScreenNode))
+            {
+                _screenFade = Mathf.Min(1f, _screenFade + dt / 0.16f);
+                float ease = 1f - (1f - _screenFade) * (1f - _screenFade);
+                _activeScreenNode.Modulate = new Color(1f, 1f, 1f, ease);
+                _activeScreenNode.Position = new Vector2(0f, (1f - ease) * 10f * _k);
+            }
             if (CurrentScreen == MenuScreen.SplitScreen) RefreshPadCount();
-            if (CurrentScreen == MenuScreen.Main) TurnTips((float)delta);
+            if (CurrentScreen == MenuScreen.Main) TurnTips(dt);
         }
 
         public void SetOpen(bool open) => ShowScreen(open ? MenuScreen.Pause : MenuScreen.Hidden);
@@ -336,7 +374,7 @@ namespace GodotKit
         private void ApplyWho()
         {
             if (_survivorBtn != null) _survivorBtn.Text = Wording.F($"Sopravvissuto: {_survivor}");
-            if (_mainWhoLabel != null) _mainWhoLabel.Text = _who;
+            if (_mainWhoLabel != null) _mainWhoLabel.Text = string.IsNullOrEmpty(_who) ? "" : $"◆  {_who}";
         }
 
         public void SetPauseStats(string statsLine, string netInfoLine)
@@ -389,11 +427,11 @@ namespace GodotKit
             Text(s, Branding.Kicker, 90, 103, 470, 20, 13, MenuLook.Brass);
             var title = Text(s, string.Join("\n", Branding.TitleLines), 82, 130, 480, 186, Branding.TitleSize, MenuLook.Ink, MenuLook.Serif);
             title.AddThemeConstantOverride("line_spacing", -Fs(2));
-            Text(s, Branding.Subtitle, 90, 322, 470, 30, 21, MenuLook.Dim, MenuLook.Italic);
+            Text(s, Branding.Subtitle, 90, 314, 470, 26, 19, MenuLook.Dim, MenuLook.Italic);
+            _mainWhoLabel = Text(s, "", 90, 342, 420, 24, 14, MenuLook.Brass, MenuLook.Spaced);
 
             _mainResumeBtn = Entry(s, Wording.T("Riprendi la spedizione sospesa"), () => { ShowScreen(MenuScreen.Hidden); OnResumeSuspended?.Invoke(); });
             var play = Entry(s, Branding.PlayText, () => { ShowScreen(MenuScreen.Hidden); OnNewExpedition?.Invoke(); });
-            _mainWhoLabel = Text(play, "", 150, 4, 220, 30, 15, MenuLook.Note, null, HorizontalAlignment.Right);
             if (ShowMultiplayer) Entry(s, "Cooperativa", () => Open(MenuScreen.Coop, MenuScreen.Main));
             if (ShowSplitScreen) Entry(s, "Schermo condiviso", () => Open(MenuScreen.SplitScreen, MenuScreen.Main));
             Entry(s, Wording.T("Personaggi"), () => Open(MenuScreen.Characters, MenuScreen.Main));
@@ -431,7 +469,7 @@ namespace GodotKit
             int count = 0;
             foreach (var entry in _mainEntries)
                 if (entry.Visible) count++;
-            float pitch = count > 7 ? 35f : 40f, y = 369f;
+            float pitch = count > 7 ? 34f : 38f, y = 374f;
             foreach (var entry in _mainEntries)
             {
                 if (!entry.Visible) continue;
@@ -443,7 +481,7 @@ namespace GodotKit
 
         private void TurnTips(float dt)
         {
-            if (_tipLabel == null || Branding.Tips.Length == 0) return;
+            if (_tipLabel == null || Branding.Tips.Length == 0 || Settings.MotionIntensity <= 0.01f) return;
             _tipClock += dt;
             if (_tipClock >= 8f)
             {
@@ -471,6 +509,11 @@ namespace GodotKit
             }
 
             _firstFocus[MenuScreen.Pause] = PauseEntry("Riprendi", () => { ShowScreen(MenuScreen.Hidden); OnResume?.Invoke(); });
+            _returnBellBtn = PauseEntry(Wording.T("Suona la campana del ritorno"), () =>
+            {
+                ShowScreen(MenuScreen.Hidden);
+                OnRingReturnBell?.Invoke();
+            });
             _survivorBtn = PauseEntry(Wording.T("Sopravvissuto"), () => OnCycleSurvivor?.Invoke());
             _saveBtn = PauseEntry("Salva la spedizione", () => OnSave?.Invoke());
             _loadBtn = PauseEntry("Carica la spedizione", () => OnLoad?.Invoke());
@@ -503,6 +546,7 @@ namespace GodotKit
         private void LayoutPause()
         {
             // only what the game offers: a desert expedition, for one, cannot be saved
+            _returnBellBtn.Visible = OnRingReturnBell != null && (CanRingReturnBell?.Invoke() ?? false);
             _survivorBtn.Visible = OnCycleSurvivor != null;
             _saveBtn.Visible = OnSave != null;
             _loadBtn.Visible = OnLoad != null;
@@ -621,11 +665,16 @@ namespace GodotKit
             => Btn(parent, text, 640f - w * 0.5f, y, w, h, size, click);
 
         // the pointer and the pad share one highlighted entry
-        private static void Hover(Control control)
+        private void Hover(Control control)
         {
             control.MouseEntered += () =>
             {
-                if (control.IsVisibleInTree() && control is not BaseButton { Disabled: true }) control.GrabFocus();
+                if (control.IsVisibleInTree() && control is not BaseButton { Disabled: true } && !control.HasFocus())
+                    control.GrabFocus();
+            };
+            control.FocusEntered += () =>
+            {
+                if (!_suppressHoverSound && IsVisibleInTree()) OnUiHover?.Invoke();
             };
         }
     }

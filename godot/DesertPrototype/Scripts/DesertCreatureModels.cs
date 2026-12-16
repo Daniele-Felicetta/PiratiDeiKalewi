@@ -56,7 +56,8 @@ namespace DesertPrototype
 
             protected CreatureBody(EnemyRig rig) => Rig = rig;
 
-            public override void _Process(double delta)
+            // The rig and its joints share a physics tick so Godot can interpolate the whole pose at render time.
+            public override void _PhysicsProcess(double delta)
             {
                 float dt = (float)delta;
                 Clock += dt;
@@ -65,6 +66,36 @@ namespace DesertPrototype
             }
 
             protected abstract void Animate(float dt);
+
+            /// <summary>Carry the last visible pose across a change of state while the new pose keeps advancing.</summary>
+            protected sealed class PoseTransition
+            {
+                private readonly Node3D[] _joints;
+                private readonly Transform3D[] _from;
+                private float _elapsed, _duration;
+
+                public PoseTransition(params Node3D[] joints)
+                {
+                    _joints = joints;
+                    _from = new Transform3D[joints.Length];
+                }
+
+                public void Begin(float duration)
+                {
+                    for (int i = 0; i < _joints.Length; i++) _from[i] = _joints[i].Transform;
+                    _elapsed = 0f;
+                    _duration = duration;
+                }
+
+                public void Apply(float dt)
+                {
+                    if (_elapsed >= _duration) return;
+                    _elapsed += dt;
+                    float blend = Smooth(_elapsed / _duration);
+                    for (int i = 0; i < _joints.Length; i++)
+                        _joints[i].Transform = _from[i].InterpolateWith(_joints[i].Transform, blend);
+                }
+            }
 
             /// <summary>How far a lunge has wound up (1 as it strikes), and the body's pitch along it.</summary>
             protected static float Tension(float t) => t <= EnemyRig.LungeWindup

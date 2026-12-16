@@ -504,7 +504,7 @@ namespace GodotKit
 
         /// <summary>The empty magazine of an empty reload: it falls, clatters once (the casing's sound, lower and louder) and
         /// lies 15 s; three a shooter.</summary>
-        public void SpawnDroppedMagazine(Vector3 origin, Vector3 velocity, bool magUp = false)
+        public void SpawnDroppedMagazine(Vector3 origin, Vector3 velocity, bool magUp = false, Mesh magMesh = null, Material magMat = null)
         {
             if (!IsInsideTree()) return;
             ImpactFx host = ImpactFx.Of(this);
@@ -516,8 +516,8 @@ namespace GodotKit
             Materials();
             s_magMesh ??= new BoxMesh { Size = new Vector3(0.04f, 0.14f, 0.07f) };
             s_magShape ??= new BoxShape3D { Size = new Vector3(0.04f, 0.14f, 0.07f) };
-            drop.Mesh.Mesh = s_magMesh;
-            drop.Mesh.MaterialOverride = s_magMat;
+            drop.Mesh.Mesh = magMesh ?? s_magMesh;
+            drop.Mesh.MaterialOverride = magMesh != null ? magMat : s_magMat;
             drop.Shape.Shape = s_magShape;
             drop.Sound = "casing";
             drop.Pitch = 0.55f + (float)_rng.NextDouble() * 0.08f;

@@ -90,6 +90,8 @@ namespace GodotKit
 
         // ---- GrappleReel constants
         public const float GrappleRange = 72f;
+        public float GrappleReachMult { get; set; } = 1f;
+        private float EffectiveGrappleRange => GrappleRange * MathF.Max(0.5f, GrappleReachMult);
         public const float GrappleStopDistance = 1.12f;
         public const float GrappleTopSpeed = 20f;
         public const float GrappleBrake = 58f;
@@ -113,6 +115,8 @@ namespace GodotKit
         }
 
         public ParkourClimbMove ClimbMove { get; private set; } = ParkourClimbMove.Free;
+        /// <summary>When false (inside closed dungeons), desert grapple and wingsuit are disabled.</summary>
+        public Func<bool> AllowDesertMoves { get; set; }
         public bool OnClimbWall => ClimbMove != ParkourClimbMove.Free;
         private Grip _grip, _lastGrip;
         private Vector3 _climbFrom, _climbTo, _climbLift, _climbOver;
@@ -523,7 +527,7 @@ namespace GodotKit
             LedgeWindow = 0f;
 
             var space = body.GetWorld3D()?.DirectSpaceState;
-            if (ropeHost != null && ropeHost.TryAimRope(origin, fwd, GrappleRange, out float ropeDepth, out Vector3 onRope))
+            if (ropeHost != null && ropeHost.TryAimRope(origin, fwd, EffectiveGrappleRange, out float ropeDepth, out Vector3 onRope))
             {
                 bool clear = true;
                 if (space != null)
@@ -545,7 +549,7 @@ namespace GodotKit
                 }
             }
 
-            Vector3 target = origin + fwd * GrappleRange;
+            Vector3 target = origin + fwd * EffectiveGrappleRange;
             bool found = false;
             Vector3 hitNormal = Vector3.Up;
             if (space != null && SolidAlong(body, space, origin, target, out var seen))
@@ -604,7 +608,7 @@ namespace GodotKit
                 ReleaseGrapple();
                 _coyote = _jumpBuf = 0f;
             }
-            else if (grapplePressed && HookPhase == GrappleHookPhase.Ready)
+            else if (grapplePressed && HookPhase == GrappleHookPhase.Ready && (AllowDesertMoves == null || AllowDesertMoves()))
             {
                 LaunchGrapple(body, cam, ropeHost, playerYawRad);
                 return;
@@ -743,7 +747,7 @@ namespace GodotKit
         {
             Vector3 line = to - from;
             float length = line.Length();
-            if (length > GrappleRange + 2f) return false;
+            if (length > EffectiveGrappleRange + 2f) return false;
             var space = body.GetWorld3D()?.DirectSpaceState;
             if (space == null) return true;
             using var q = PhysicsRayQueryParameters3D.Create(from, to);
@@ -1554,7 +1558,7 @@ namespace GodotKit
             {
                 StopWingsuit();
             }
-            else if (!IsGliding && !_wingBlocked)
+            else if (!IsGliding && !_wingBlocked && (AllowDesertMoves == null || AllowDesertMoves()))
             {
                 _wingHold = CanOpenWingsuit(body) && _jumpBuf <= 0f ? _wingHold + dt : 0f;
                 if (_wingHold >= 0.14f)

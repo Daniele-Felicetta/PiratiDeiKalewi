@@ -98,6 +98,13 @@ namespace GodotKit
             OffsetBottom = 226f;
         }
 
+        public void SetFrameInset(float inset)
+        {
+            if (!Corner) return;
+            OffsetLeft = -226f - inset;
+            OffsetRight = -18f - inset;
+        }
+
         public void SetMarkers(IEnumerable<MapMarker> markers)
         {
             _markers.Clear();

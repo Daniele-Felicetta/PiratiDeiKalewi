@@ -120,13 +120,20 @@ namespace GodotKit
                 ContentMarginTop = 2f, ContentMarginBottom = 2f
             };
             box.SetBorderWidthAll(width);
+            box.SetCornerRadiusAll(3);
             if (left >= 0) box.BorderWidthLeft = left;
             return box;
         }
 
         /// <summary>The plate under the pointer or the pad: warmer, with a brass bookmark down its left side.</summary>
         public static StyleBoxFlat ChosenBox(float k, float padding = 8f)
-            => Box(Chosen, new Color(Brass, 0.85f), Line(k), Mathf.Max(2, Mathf.RoundToInt(3f * k)), padding * k);
+        {
+            var box = Box(Chosen, new Color(Brass, 0.90f), Line(k), Mathf.Max(3, Mathf.RoundToInt(4f * k)), padding * k);
+            box.ShadowSize = Mathf.Max(1, Mathf.RoundToInt(3f * k));
+            box.ShadowColor = new Color(0f, 0f, 0f, 0.20f);
+            box.ShadowOffset = new Vector2(0f, Mathf.Max(1f, 2f * k));
+            return box;
+        }
 
         public static int Line(float k) => Mathf.Max(1, Mathf.RoundToInt(k));
 

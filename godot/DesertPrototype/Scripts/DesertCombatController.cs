@@ -4,6 +4,7 @@ using Godot;
 using GodotKit;
 using Production.Weapons;
 using PryingEyes;
+using PryingEyes.Combat;
 
 namespace DesertPrototype
 {
@@ -118,6 +119,20 @@ namespace DesertPrototype
 
         private readonly WeaponSlot[] _slots = { new WeaponSlot(), new WeaponSlot() };
         private int _curSlot = 0;
+        private ShaderMaterial _sealOverlayMat;
+        private int _appliedSealKey = int.MinValue;
+        private float _inspectTimer = 0f;
+        private bool _inspectKeyPrev = false;
+        private DesertCutlassView _cutlassView;
+        private bool _cutlassActive = false;
+        private bool _cutlassKeyPrev = false;
+        private int _cutlassCombo = 0;
+        private float _cutlassSwingCd = 0f;
+        private float _cutlassSinceLast = 9f;
+        public bool AllowKeyboardShortcuts { get; set; } = true;
+        public bool IsCutlassActive => _cutlassActive;
+        public bool IsBlockingCutlass { get; private set; }
+        public Action<float, float> OnCutlassKillSustain { get; set; }
         private readonly ViewRecoil _viewRecoil = new ViewRecoil();
         private readonly Random _rng = new(4242);
 
@@ -183,6 +198,7 @@ namespace DesertPrototype
             uint layers = _viewLayers != 0 ? _viewLayers : 1u;
             RenderLayers.Set(_viewRoot, layers);
             RenderLayers.Set(_knifeRoot, layers);
+            RenderLayers.Set(_cutlassView, layers);
         }
         private Node3D _knifeRoot;
         private MeshInstance3D _reticleMesh;
@@ -510,6 +526,7 @@ namespace DesertPrototype
             WeaponDef d = ActiveDef;
             OnWeaponShown?.Invoke(d.id);
             _viewRoot = new Node3D { Name = "WeaponViewRoot" };
+            _appliedSealKey = int.MinValue;
             cam.AddChild(_viewRoot);
 
             string weaponPath = $"res://assets/Models/Armi/{d.id}.fbx";
@@ -761,6 +778,56 @@ namespace DesertPrototype
             WeaponSlot slot = _slots[_curSlot];
             WeaponDef d = ActiveDef;
             float handlingMult = Magic != null ? Magic.State.HandlingMult : 1f;
+            UpdateSealAura();
+
+            // 3rd melee slot: Pirate Boarding Cutlass (key 3 on keyboard, driven per-seat by SeatInputState for split-screen & gamepad)
+            SeatInputState seatInp = InputSource != null ? InputSource.Sample(dt) : default;
+            if (Edition.Pirate)
+            {
+                bool k3 = AllowKeyboardShortcuts && Input.IsKeyPressed(Key.Key3);
+                if (k3 && !_cutlassKeyPrev && !_riding)
+                {
+                    _cutlassActive = !_cutlassActive;
+                    if (_cutlassActive)
+                    {
+                        EnsureCutlassView();
+                        SetScoped(false);
+                        OnToast?.Invoke("Sciabola d'abbordaggio impugnata (Spara: combo · Mira: parata)");
+                    }
+                    if (_viewRoot != null && IsInstanceValid(_viewRoot)) _viewRoot.Visible = !_cutlassActive;
+                    if (_cutlassView != null && IsInstanceValid(_cutlassView)) _cutlassView.Visible = _cutlassActive;
+                }
+                _cutlassKeyPrev = k3;
+                if (_cutlassActive && (_riding || seatInp.RequestedWeaponSlot >= 0 || seatInp.CycleWeaponPressed))
+                {
+                    _cutlassActive = false;
+                    IsBlockingCutlass = false;
+                    if (_viewRoot != null && IsInstanceValid(_viewRoot)) _viewRoot.Visible = true;
+                    if (_cutlassView != null && IsInstanceValid(_cutlassView)) _cutlassView.Visible = false;
+                }
+            }
+            if (_cutlassSwingCd > 0f) _cutlassSwingCd = MathF.Max(0f, _cutlassSwingCd - dt);
+            _cutlassSinceLast += dt;
+            if (_cutlassActive)
+            {
+                IsBlockingCutlass = seatInp.AimHeld;
+                _cutlassView?.SetBlocking(IsBlockingCutlass);
+                if ((seatInp.FirePressed || seatInp.FireHeld) && _cutlassSwingCd <= 0f)
+                    PerformCutlassSwing(heavy: seatInp.SprintHeld);
+                return;
+            }
+            IsBlockingCutlass = false;
+
+            // Weapon inspection (I key on seat 0): 2.6 s smooth pose, cancelled by fire/ADS/reload/sprint
+            bool iDown = AllowKeyboardShortcuts && Input.IsKeyPressed(Key.I);
+            if (iDown && !_inspectKeyPrev && _inspectTimer <= 0f && !slot.State.IsReloading && !_aiming && !_knifePlaying && _sprintBlend < 0.2f)
+                _inspectTimer = 2.6f;
+            _inspectKeyPrev = iDown;
+            if (_inspectTimer > 0f)
+            {
+                if (slot.State.IsReloading || _aiming || _triggerHeld || _knifePlaying || _sprintBlend > 0.25f) _inspectTimer = 0f;
+                else _inspectTimer = MathF.Max(0f, _inspectTimer - dt);
+            }
 
             // Advance cadence & reload on active weapon state
             slot.State.AdvanceCadence(dt);
@@ -818,7 +885,7 @@ namespace DesertPrototype
             if (leftOnGun != _leftHandShown) ShowLeftHand(leftOnGun);
             if (InputSource != null && (_riding || IsRidingOrBusy == null || !IsRidingOrBusy()) && _stow <= 0.3f)
             {
-                SeatInputState inp = InputSource.Sample(dt);
+                SeatInputState inp = seatInp;
                 if (_riding) RideTick(ref inp, dt);
                 HandleInput(inp, dt);
             }
@@ -878,6 +945,10 @@ namespace DesertPrototype
                 OnPlaySound?.Invoke("click", Vector3.Zero, 0.7f, 1.1f);
                 OnToast?.Invoke($"Modalità: {d.ModeLabel(CurrentMode())}");
             }
+
+            // Tube-loaded weapons (shotguns / lever actions) can interrupt reload by firing or aiming once a round is loaded
+            if (slot.State.IsReloading && d.style == ReloadStyle.Tube && slot.State.Magazine > 0 && (inp.FirePressed || inp.AimHeld))
+                slot.State.CancelReload();
 
             // ADS blend
             bool running = IsSprinting?.Invoke() ?? false;
@@ -940,6 +1011,101 @@ namespace DesertPrototype
             }
         }
 
+        private void EnsureCutlassView()
+        {
+            Camera3D cam = GetCamera?.Invoke();
+            if (cam == null) return;
+            if (_cutlassView == null || !IsInstanceValid(_cutlassView))
+            {
+                _cutlassView = new DesertCutlassView { Name = "BoardingCutlass" };
+                cam.AddChild(_cutlassView);
+                ApplyViewLayers();
+            }
+            else if (_cutlassView.GetParent() != cam)
+            {
+                _cutlassView.Reparent(cam, false);
+                ApplyViewLayers();
+            }
+        }
+
+        private void PerformCutlassSwing(bool heavy)
+        {
+            Camera3D cam = GetCamera?.Invoke();
+            if (cam == null) return;
+            _cutlassCombo = CutlassRules.NextComboStep(_cutlassCombo, _cutlassSinceLast);
+            _cutlassSinceLast = 0f;
+            _cutlassSwingCd = heavy ? 0.55f : 0.34f;
+            _cutlassView?.TriggerSwing(_cutlassCombo, heavy);
+            OnPlaySound?.Invoke("corsair_axe", cam.GlobalPosition, 0.85f, heavy ? 0.82f : 1.05f + _cutlassCombo * 0.06f);
+
+            float reach = heavy ? CutlassRules.HeavyReach : CutlassRules.LightReach;
+            float minDot = MathF.Cos(Mathf.DegToRad((heavy ? CutlassRules.HeavyArcDeg : CutlassRules.LightArcDeg) * 0.5f));
+            int maxTargets = heavy ? CutlassRules.HeavyMaxTargets : CutlassRules.LightMaxTargets;
+            float dmg = CutlassRules.StepDamage(_cutlassCombo, heavy) * PirateTraits.Of(Facades.FacadeKit.SailKind).MeleeDamageMult;
+            Vector3 eye = cam.GlobalPosition;
+            Vector3 fwd = -cam.GlobalTransform.Basis.Z;
+            int hits = 0;
+            if (GetEnemies?.Invoke() is { } enemies)
+            {
+                foreach (EnemyRig e in enemies)
+                {
+                    if (hits >= maxTargets) break;
+                    if (!IsInstanceValid(e) || e.IsDead) continue;
+                    Vector3 to = e.AimPoint - eye;
+                    float dist = to.Length();
+                    if (dist > reach || dist < 0.05f || fwd.Dot(to / dist) < minDot) continue;
+                    e.TakeDamage(dmg, false, e.AimPoint, to / dist, heavy);
+                    if (e.IsDead) OnCutlassKillSustain?.Invoke(CutlassRules.KillHealthSustain, CutlassRules.KillStaminaSustain);
+                    OnKnifeBlow?.Invoke(e, e.IsDead);
+                    hits++;
+                }
+            }
+        }
+
+        private void UpdateSealAura()
+        {
+            if (_viewRoot == null || !IsInstanceValid(_viewRoot)) return;
+            bool cursed = Magic != null && Magic.State.CursedOn(_curSlot);
+            int infusion = Magic != null ? Magic.State.InfusionOn(_curSlot) : -1;
+            int key = cursed ? 999 : infusion;
+            if (key == _appliedSealKey) return;
+            _appliedSealKey = key;
+            Color? col = SealColor(infusion, cursed);
+            Material overlay = null;
+            if (col is { } c)
+            {
+                if (_sealOverlayMat == null)
+                {
+                    Shader sh = ResourceLoader.Load<Shader>("res://Shaders/weapon_seal.gdshader");
+                    if (sh != null) _sealOverlayMat = new ShaderMaterial { Shader = sh };
+                }
+                if (_sealOverlayMat != null)
+                {
+                    _sealOverlayMat.SetShaderParameter("seal_color", new Color(c.R, c.G, c.B, 1f));
+                    _sealOverlayMat.SetShaderParameter("intensity", cursed ? 1.0f : 0.72f);
+                    overlay = _sealOverlayMat;
+                }
+            }
+            ApplyOverlayRecursive(_viewRoot, overlay);
+        }
+
+        private static void ApplyOverlayRecursive(Node root, Material overlay)
+        {
+            if (root is MeshInstance3D mi && mi.Name != "MuzzleFlash") mi.MaterialOverlay = overlay;
+            foreach (Node child in root.GetChildren()) ApplyOverlayRecursive(child, overlay);
+        }
+
+        private static Color? SealColor(int infusion, bool cursed) => cursed ? new Color(1f, 0.18f, 0.22f) : infusion switch
+        {
+            12 => new Color(1f, 0.85f, 0.25f),   // Crit
+            13 => new Color(0.85f, 0.08f, 0.10f), // Bleed
+            14 => new Color(1f, 0.42f, 0.08f),   // Fire
+            15 => new Color(0.32f, 0.95f, 0.22f), // Acid
+            16 => new Color(0.35f, 0.82f, 1f),   // Lightning
+            17 => new Color(0.55f, 0.92f, 1f),   // Frost
+            _ => null
+        };
+
         private void BeginReload()
         {
             WeaponSlot slot = _slots[_curSlot];
@@ -958,10 +1124,23 @@ namespace DesertPrototype
                 {
                     Camera3D cam = GetCamera?.Invoke();
                     if (cam != null && Shooter != null)
+                    {
+                        Mesh magMesh = (_magazine as MeshInstance3D)?.Mesh ?? FindFirstMesh(_magazine);
+                        Material magMat = (_magazine as MeshInstance3D)?.GetActiveMaterial(0);
                         Shooter.SpawnDroppedMagazine(cam.GlobalPosition - cam.GlobalTransform.Basis.Y * 0.25f + cam.GlobalTransform.Basis.X * 0.12f,
-                            cam.GlobalTransform.Basis.X * 0.8f - Vector3.Up * 1.4f, d.magUp);
+                            cam.GlobalTransform.Basis.X * 0.8f - Vector3.Up * 1.4f, d.magUp, magMesh, magMat);
+                    }
                 }
             }
+        }
+
+        private static Mesh FindFirstMesh(Node root)
+        {
+            if (root == null || !IsInstanceValid(root)) return null;
+            if (root is MeshInstance3D mi && mi.Mesh != null) return mi.Mesh;
+            foreach (Node child in root.GetChildren())
+                if (FindFirstMesh(child) is { } found) return found;
+            return null;
         }
 
         private void FireRound()
@@ -999,15 +1178,19 @@ namespace DesertPrototype
                 _muzzleLight.Visible = true;
                 _muzzleTimer = 0.055f;
             }
-            // the stars: 13 cm times the weapon's flash, the cross one 0.82-1.15 of that, tinted white towards its colour
+            // the stars: 13 cm times the weapon's flash, the cross one 0.82-1.15 of that, tinted white towards its colour (or active seal)
+            int activeSeal = Magic != null ? Magic.State.InfusionOn(_curSlot) : -1;
+            Color? sealTint = SealColor(activeSeal, cursed);
+            Color flashCol = sealTint ?? new Color(d.flashColor.r, d.flashColor.g, d.flashColor.b);
             if (!d.suppressed && _flash != null && IsInstanceValid(_flash))
-                _flash.Fire(0.13f * d.flash, Colors.White.Lerp(new Color(d.flashColor.r, d.flashColor.g, d.flashColor.b), 0.7f), 0.82f, 1.15f);
+                _flash.Fire(0.13f * d.flash, Colors.White.Lerp(flashCol, 0.7f), 0.82f, 1.15f);
 
             // View recoil via Production.Weapons
             VehicleBikeRig bike = _riding ? GetBike?.Invoke() : null;
             float crouch = bike == null && IsCrouching != null && IsCrouching() ? 1f : 0f;
             float magicRecoil = Magic != null ? Magic.State.RecoilMult : 1f;
-            float damping = WeaponRecoil.Damping(_adsBlend, crouch, magicRecoil);
+            bool breathHold = _adsBlend > 0.8f && d.zoom >= 3.9f && (IsSprinting?.Invoke() ?? false);
+            float damping = WeaponRecoil.Damping(_adsBlend, crouch, magicRecoil) * (breathHold ? 0.65f : 1f);
             float rv = WeaponRecoil.Vertical(d, _shotStreak, damping);
             float rh = WeaponRecoil.Horizontal(d, _shotStreak, (float)(_rng.NextDouble() * 2.0 - 1.0), damping);
             _viewRecoil.Kick(rv, rh, d.recRecover);
@@ -1036,6 +1219,8 @@ namespace DesertPrototype
                 Vector3 right = cam.GlobalTransform.Basis.X;
                 Vector3 up = cam.GlobalTransform.Basis.Y;
                 Vector3 muzzle = from + right * Mathf.Lerp(0.18f, 0.02f, _adsBlend) - up * 0.14f + fwd * 0.65f;
+                bool isFlame = string.Equals(d.fx, "flame", StringComparison.OrdinalIgnoreCase);
+                if (isFlame) ImpactFx.Of(this)?.FlameJet(muzzle, fwd);
 
                 float upgDmg = slot.Upgraded ? UpgDamage : 1f;
                 float cursedDmg = cursed ? 2.0f : 1f;
@@ -1044,6 +1229,9 @@ namespace DesertPrototype
                 int activeInfusion = Magic != null ? Magic.State.InfusionOn(_curSlot) : -1;
                 bool CritRoll() => (activeInfusion == 12 || cursed) && _rng.NextDouble() < 0.25;
                 bool detonateRoll = Magic != null && Magic.State.Detonation && _rng.NextDouble() < 0.0625;
+                Color tracerCol = isFlame ? new Color(1f, 0.48f, 0.10f, 0.28f)
+                    : sealTint is { } st ? new Color(st.R, st.G, st.B, 0.92f)
+                    : new Color(d.tracerColor.r, d.tracerColor.g, d.tracerColor.b, d.tracerColor.a);
 
                 Shooter.ExecuteVolley(
                     from, fwd, muzzle, right, up,
@@ -1058,7 +1246,7 @@ namespace DesertPrototype
                     d.farMult,
                     d.pierce + extraPierce,
                     d.pierceMult,
-                    new Color(d.tracerColor.r, d.tracerColor.g, d.tracerColor.b, d.tracerColor.a),
+                    tracerCol,
                     d.tracerWidth,
                     d.tracerPellets,
                     d.beam,
@@ -1137,6 +1325,14 @@ namespace DesertPrototype
             float knifeDip = _knifePlaying ? 0.28f : 0f;
 
             Vector3 pos = _hipPos.Lerp(_adsPos, _adsBlend);
+            if (_inspectTimer > 0f)
+            {
+                float u = 1f - _inspectTimer / 2.6f;
+                float k = MathF.Sin(Math.Clamp(u, 0f, 1f) * Mathf.Pi);
+                pos += new Vector3(-0.07f * k, 0.04f * k, -0.05f * k);
+                tiltDegrees += new Vector3(14f * k, -42f * k, 28f * k);
+                tilt = MathF.Max(tilt, k);
+            }
             float held = 1f - 0.7f * _adsBlend;
             pos.X += MathF.Sin(_breath * 1.7f) * 0.003f * calm + MathF.Sin(step) * 0.0065f * stride + _swayX * 0.0035f * held;
             pos.Y += MathF.Sin(_breath * 2.3f) * 0.0024f * calm - MathF.Cos(2f * step) * 0.0075f * stride + _swayY * 0.0035f * held;
@@ -1213,12 +1409,11 @@ namespace DesertPrototype
             Camera3D cam = GetCamera?.Invoke();
             if (cam != null && _knifeRoot != null)
             {
+                if (_knifeRoot.GetParent() != cam) _knifeRoot.Reparent(cam, false);
                 float u = Math.Clamp(_knifeTimer / 0.46f, 0f, 1f);
                 float thrust = MathF.Sin(u * Mathf.Pi);
-                // in the camera's own space, as if it hung from it (a rotation cannot be read off a mirrored camera)
-                var at = new Vector3(0.24f - thrust * 0.16f, -(0.24f - thrust * 0.10f), -(0.28f + thrust * 0.42f));
-                var turn = new Vector3(-0.35f * thrust, (_knifeCombo & 1) == 0 ? 0.5f * thrust : 0f, 0f);
-                _knifeRoot.GlobalTransform = cam.GlobalTransform * new Transform3D(Basis.FromEuler(turn), at);
+                _knifeRoot.Position = new Vector3(0.24f - thrust * 0.16f, -(0.24f - thrust * 0.10f), -(0.28f + thrust * 0.42f));
+                _knifeRoot.Rotation = new Vector3(-0.35f * thrust, (_knifeCombo & 1) == 0 ? 0.5f * thrust : 0f, 0f);
             }
 
             if (!_knifeHitDone && _knifeTimer >= 0.18f)

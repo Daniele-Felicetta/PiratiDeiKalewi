@@ -137,7 +137,8 @@ namespace DesertPrototype
         {
             float dt = (float)delta;
             bool still = IsPlayerStill != null && IsPlayerStill();
-            State.Tick(dt, still);
+            var trait = PirateTraits.Of(Facades.FacadeKit.SailKind);
+            State.Tick(dt * trait.EssenceRegenMult, still);
 
             TickFireballs(dt);
             TickDrain(dt);
@@ -331,6 +332,9 @@ namespace DesertPrototype
         {
             int slot = GetActiveWeaponSlot != null ? GetActiveWeaponSlot() : 0;
             State.ApplyInfusion(node, slot);
+            float sealMult = PirateTraits.Of(Facades.FacadeKit.SailKind).SealDurationMult;
+            if (sealMult > 1f && slot >= 0 && slot < State.SlotInfusionLeft.Length && State.SlotInfusionLeft[slot] > 0f)
+                State.SlotInfusionLeft[slot] = MathF.Min(MagicState.InfusionMaxTime, State.SlotInfusionLeft[slot] * sealMult);
             Camera3D cam = GetCamera?.Invoke();
             Vector3 at = cam != null ? cam.GlobalPosition : GlobalPosition;
             OnPlaySound?.Invoke(node == Grimoire.Supreme ? "magia_essenza" : "magia_scintille", at, 1f);

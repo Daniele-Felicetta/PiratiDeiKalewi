@@ -23,6 +23,7 @@ namespace GodotKit
         public Action<EnemyRig> OnHarpoonAim { get; set; }
         /// <summary>A bomb leaves the hand: where from, and the quarry's feet it is meant for (the game leads them).</summary>
         public Action<EnemyRig, Vector3, Vector3> OnLob { get; set; }
+        public Action<EnemyRig> OnLobAim { get; set; }
         /// <summary>The swimmer comes up out of the ground.</summary>
         public Action<EnemyRig> OnBreach { get; set; }
         /// <summary>The bones fall apart, and get up again.</summary>
@@ -40,6 +41,8 @@ namespace GodotKit
         public float StrikeGap { get; set; } = 0.34f;
         /// <summary>Counts every strike as it starts, so that a body can swing each arm in turn.</summary>
         public int SwingCount { get; private set; }
+        public float StrikeTimeLeft => _strikeTimer;
+        public float StrikeDuration { get; private set; }
 
         public float CircleRadius { get; set; } = 6f;
         public float BreachReach { get; set; } = 2.6f;
@@ -77,6 +80,8 @@ namespace GodotKit
         public bool Exposed => _swim == Swim.Exposed;
         public float HarpoonCharge => _hookT >= 0f ? 1f - _hookT / MathF.Max(0.01f, HarpoonWindup) : 0f;
         public bool LineOut { get; private set; }
+        public float LineTime => _lineT;
+        public bool WindingLob => _lobT >= 0f;
         public float LobCharge => _lobT >= 0f ? 1f - _lobT / MathF.Max(0.01f, LobWindup) : 0f;
         /// <summary>The bomber's fuse: what is left of it, below zero while unlit.</summary>
         public float FuseLeft => _fuse;
@@ -85,6 +90,7 @@ namespace GodotKit
         /// <summary>Out of the ground it slept in: 0 still buried, 1 standing.</summary>
         public float Risen => _emerge < 0f ? 0f : MathF.Min(1f, _emerge);
         public bool Dropping { get; private set; }
+        public bool DivingAtTarget => _diveFor > 0f;
         /// <summary>The hand that throws the line or the bomb.</summary>
         public Vector3 HandPoint => GlobalPosition + Vector3.Up * 1.45f * ModelScale - Basis.Z * 0.3f + Basis.X * 0.28f;
 
@@ -178,8 +184,9 @@ namespace GodotKit
                 case Swim.Charge:
                 {
                     Vector3 dir = Chase(target, target, dt, out _);
-                    vel.X = dir.X * speed * 1.8f;
-                    vel.Z = dir.Z * speed * 1.8f;
+                    float chargeSpeed = MathF.Min(speed * 1.8f, 4.6f);
+                    vel.X = dir.X * chargeSpeed;
+                    vel.Z = dir.Z * chargeSpeed;
                     FaceDirection(dir, dt * 10f);
                     if (dist < BreachReach && MathF.Abs(toTarget.Y) < 1.2f) Breach(ref vel, toward * 4.5f, peek: false);
                     else if (_swimT <= 0f || !reachable) Circle(target, 2f);
@@ -262,9 +269,10 @@ namespace GodotKit
                 vel.X = vel.Z = 0f;
                 FaceDirection(toward, dt * 10f);
                 if (_hookT >= 0f) return true;
-                // the throw goes where the quarry is now: a step aside while it flies is a miss
+                // slight lead on moving quarry so the harpoon is a real threat without homing
                 Vector3 from = HandPoint;
-                Vector3 aim = target + Vector3.Up * 1.1f - from;
+                float leadT = Math.Clamp(dist / 26f, 0f, 0.35f) * 0.55f;
+                Vector3 aim = target + _quarryVelocity * leadT + Vector3.Up * 1.1f - from;
                 LineOut = true;
                 _lineT = 0f;
                 _hookCd = HarpoonCooldown + GD.Randf() * 1.5f;
@@ -278,6 +286,17 @@ namespace GodotKit
                 _hookT = HarpoonWindup;
                 vel.X = vel.Z = 0f;
                 OnHarpoonAim?.Invoke(this);
+                return true;
+            }
+            // while harpoon is on cooldown at mid-range, strafe and maintain spacing instead of rushing blindly
+            if (_hookCd > 0f && dist > HarpoonMin + 1.5f && dist < HarpoonRange * 0.85f && _meleeLock <= 0f
+                && Sees(HandPoint, target + Vector3.Up * 1.1f, dt))
+            {
+                Vector3 side = toward.Cross(Vector3.Up) * _flank;
+                if (IsOnFloor() && Blocked(side, 0.35f)) { _flank = -_flank; side = -side; }
+                vel.X = side.X * MoveSpeed * 0.75f;
+                vel.Z = side.Z * MoveSpeed * 0.75f;
+                FaceDirection(toward, dt * 8f);
                 return true;
             }
             return false;
@@ -304,7 +323,7 @@ namespace GodotKit
             _hookCd -= dt;
             if (_hookCd <= 0f && dist > 3.5f && MathF.Abs(toTarget.Y) < 8f)
             {
-                _lobT = LobWindup;
+                Throw();
                 vel.X = vel.Z = 0f;
                 return true;
             }
@@ -387,6 +406,7 @@ namespace GodotKit
         private bool TryFallApart(bool headshot, bool blast)
         {
             if (Behavior != EnemyBehaviorKind.Reviver || _apart) return false;
+            if (OneShot?.Invoke() == true || FinalBlow) return false;
             bool magic = MagicBlow || DamageOverTime;
             bool up = GetsUp?.Invoke(headshot, blast, _bladeBlow, magic, _revived)
                       ?? (!headshot && !blast && !_bladeBlow && !magic && _revived < Revives);
@@ -437,6 +457,7 @@ namespace GodotKit
         {
             if (Behavior != EnemyBehaviorKind.Lobber || _lobT >= 0f || _dying) return false;
             _lobT = LobWindup;
+            OnLobAim?.Invoke(this);
             return true;
         }
 
@@ -510,7 +531,20 @@ namespace GodotKit
             }
             float side = Phase % 2f < 1f ? 1f : -1f;
             _circleAngle += dt * MoveSpeed * 0.8f / MathF.Max(1f, OrbitRadius) * side;
-            goal = chest + new Vector3(MathF.Cos(_circleAngle), 0f, MathF.Sin(_circleAngle)) * OrbitRadius + Vector3.Up * (OrbitHeight + bob * 2f);
+            float targetY = chest.Y + OrbitHeight + bob * 2f;
+            var space = GetWorld3D()?.DirectSpaceState;
+            if (space != null)
+            {
+                var q = PhysicsRayQueryParameters3D.Create(chest + Vector3.Up * 0.4f, new Vector3(chest.X, targetY + 0.8f, chest.Z), 1u);
+                q.CollideWithAreas = false;
+                var hit = space.IntersectRay(q);
+                if (hit.Count > 0)
+                {
+                    float ceilY = ((Vector3)hit["position"]).Y - 0.85f;
+                    targetY = MathF.Min(targetY, MathF.Max(chest.Y + 0.9f, ceilY));
+                }
+            }
+            goal = new Vector3(chest.X + MathF.Cos(_circleAngle) * OrbitRadius, targetY, chest.Z + MathF.Sin(_circleAngle) * OrbitRadius);
             return true;
         }
     }

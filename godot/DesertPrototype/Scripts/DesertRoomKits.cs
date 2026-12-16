@@ -30,6 +30,7 @@ namespace DesertPrototype
             public readonly List<Rect2> Taken = new();    // kept, doorways, ways and furniture
             public List<Node3D> Spawned;
             public int Shadows = ShadowedPerRoom;         // how many lamps of the room may still cast one
+            public int Shafts = 0;                        // window light shafts placed on this floor
             public float W => Ix1 - Ix0;
             public float D => Iz1 - Iz0;
             public Vector3 Center => new((Ix0 + Ix1) * 0.5f, Floor, (Iz0 + Iz1) * 0.5f);

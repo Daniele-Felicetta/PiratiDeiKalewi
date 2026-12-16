@@ -58,6 +58,8 @@ namespace DesertPrototype
         private DesertEnemyDirector _enemies;
         private DesertWildlife _wildlife;
         private DesertWeatherVfx _weatherVfx;
+        private DesertTreasureSystem _treasures;
+        private List<PirateBounties.Bounty> _bounties = new();
         private AudioSynth _audioSynth;
         private DesertAudioDirector _audioDirector;
 
@@ -96,6 +98,8 @@ namespace DesertPrototype
         private bool _hasHeadlessFlag;
         private bool _isAutomated;
         private int _splitFlag;
+        private bool _returnBellUsed;
+        private bool _f3PressedPrev;
 
         private int _autotestWaitFrames = -1;
         private bool _uiSounds = true;
@@ -661,6 +665,39 @@ namespace DesertPrototype
             _siteManager.Clear();
             _skyIslands?.Reset();
             _atmosphere.RestartClock();
+            _returnBellUsed = false;
+            _enemies.OnEnemyArchetypeKilled = (kind, blast) =>
+            {
+                if (kind == Corsairs.Hauler) AdvanceBounty(PirateBounties.BountyKind.KillHaulers);
+                else if (kind == Corsairs.Shark) AdvanceBounty(PirateBounties.BountyKind.KillSharks);
+                else if (kind == Corsairs.Parrot || kind == "Cecchino") AdvanceBounty(PirateBounties.BountyKind.KillLookoutsOrSnipers);
+                if (blast && kind != Corsairs.Keg) AdvanceBounty(PirateBounties.BountyKind.KegCollateral);
+            };
+            if (Edition.Pirate)
+            {
+                _bounties = PirateBounties.PickForRun(Seed, 3);
+                if (_treasures == null || !IsInstanceValid(_treasures))
+                {
+                    _treasures = new DesertTreasureSystem
+                    {
+                        Name = "DesertTreasureSystem",
+                        Enemies = _enemies,
+                        OnTreasureDug = (doubloons, notoriety) =>
+                        {
+                            _cathedralWorks?.Bank.Deposit(Risorse.Oboli, doubloons);
+                            if (_saveController?.LocalCharacter != null)
+                            {
+                                PirateBounties.AddNotoriety(_saveController.LocalCharacter, notoriety);
+                                _saveController.SaveNow();
+                            }
+                            AdvanceBounty(PirateBounties.BountyKind.DigTreasure);
+                        },
+                        OnNotice = msg => ShowToast(msg)
+                    };
+                    _worldRoot.AddChild(_treasures);
+                }
+                _treasures.SpawnNear(SpawnPoint(0), Seed);
+            }
 
             foreach (Seat s in _seats) s.Perks.ResetRun();
             _cathedralWorks.Library?.RenewNow();
@@ -671,8 +708,17 @@ namespace DesertPrototype
             {
                 s.Dead = s.Downed = s.SelfReviveUsed = false;
                 s.Player.SetDowned(false);
+                float traitShield = PirateTraits.Of(Facades.FacadeKit.SailKind).BonusShield;
+                s.MaxShield = _playerMaxShield + traitShield;
                 s.Health = s.MaxHealth;
                 s.Shield = s.MaxShield;
+                s.Player.Parkour.GrappleReachMult = PirateTraits.Of(Facades.FacadeKit.SailKind).GrappleReachMult;
+                s.Combat.AllowKeyboardShortcuts = s.Index == 0;
+                s.Combat.OnCutlassKillSustain = (hp, stam) =>
+                {
+                    s.Health = MathF.Min(s.MaxHealth, s.Health + hp);
+                    s.Stamina = MathF.Min(100f, s.Stamina + stam);
+                };
                 s.DamageTrail = s.Health;
                 s.Stamina = 100f;
                 s.Torch.Reset();
@@ -726,6 +772,7 @@ namespace DesertPrototype
                         GetBikes = () => _vehicles.AllBikes,
                         GetPlane = () => _vehicles.Plane,
                         GetAudio = () => _audioDirector,
+                        GetSkyIslands = () => _skyIslands,
                         OnNotice = msg => ShowToast(msg),
                         OnRecallVehicles = () =>
                         {
@@ -759,8 +806,14 @@ namespace DesertPrototype
         }
 
         // what casts the far shadows (desert_sand.gdshader): the player's island, then the others of the sky
-        private readonly Godot.Collections.Array<Vector4> _casters = new() { default, default, default, default, default, default };
-        private readonly Godot.Collections.Array<Vector2> _casterHalves = new() { default, default, default, default, default, default };
+        private readonly Godot.Collections.Array<Vector4> _casters = new()
+        {
+            default, default, default, default, default, default, default, default, default, default
+        };
+        private readonly Godot.Collections.Array<Vector2> _casterHalves = new()
+        {
+            default, default, default, default, default, default, default, default, default, default
+        };
 
         /// <summary>The shadows of the flying islands on the sand beyond the reach of the shadow map: without them an island
         /// seen from afar hangs over the desert like a picture stuck on the sky.</summary>
@@ -776,6 +829,7 @@ namespace DesertPrototype
                 _casterHalves[n++] = new Vector2(DesertIsland.PlateauX1 - DesertIsland.PlateauX0, DesertIsland.PlateauZ1 - DesertIsland.PlateauZ0) * 0.5f;
             }
             if (_skyIslands != null && IsInstanceValid(_skyIslands))
+            {
                 foreach (var isle in _skyIslands.Isles)
                 {
                     if (n >= _casters.Count) break;
@@ -783,6 +837,17 @@ namespace DesertPrototype
                     _casters[n] = new Vector4(plan.x, plan.floor, plan.z, DesertIsland.CornerRadius * plan.scale);
                     _casterHalves[n++] = new Vector2(plan.HalfX, plan.HalfZ);
                 }
+                Vector3 focus = GetCurrentFocusPosition();
+                foreach (var ship in _skyIslands.Ships.OrderBy(s => s.GlobalPosition.DistanceSquaredTo(focus)))
+                {
+                    if (n >= _casters.Count) break;
+                    if (!IsInstanceValid(ship)) continue;
+                    Vector3 at = ship.GlobalPosition;
+                    var plan = ship.Plan;
+                    _casters[n] = new Vector4(at.X, ship.Deck, at.Z, DesertIsland.CornerRadius * plan.scale);
+                    _casterHalves[n++] = new Vector2(plan.HalfX, plan.HalfZ);
+                }
+            }
             _terrainMat.SetShaderParameter("_DSCasters", _casters);
             _terrainMat.SetShaderParameter("_DSCasterHalves", _casterHalves);
             _terrainMat.SetShaderParameter("_DSCasterCount", n);
@@ -810,9 +875,28 @@ namespace DesertPrototype
                     WorldServices = _worldRouter,
                     OnBanner = (seat, title, line) => SeatAt(seat).Hud?.ShowBanner(title, line),
                     GetPlayers = () => _playerList,
+                    GetVehicles = () =>
+                    {
+                        var list = new List<Node3D>(_vehicles.AllBikes.Count + 1);
+                        foreach (var b in _vehicles.AllBikes) if (IsInstanceValid(b)) list.Add(b);
+                        if (_vehicles.Plane != null && IsInstanceValid(_vehicles.Plane)) list.Add(_vehicles.Plane);
+                        return list;
+                    },
                     HomeIsland = () => _island != null && IsInstanceValid(_island)
                         ? _island.GlobalPosition + new Vector3(DesertIsland.PlateauCentreX, DesertIsland.FloorY, DesertIsland.PlateauCentreZ)
                         : null,
+                    GetSkyWeather = () => (_atmosphere?.Night ?? 0f, _atmosphere?.StormIntensity ?? 0f),
+                    OnShipWon = ship =>
+                    {
+                        AdvanceBounty(PirateBounties.BountyKind.ConquerShip);
+                        if (ship.IsFlagship && _saveController?.LocalCharacter != null)
+                        {
+                            PirateBounties.AddNotoriety(_saveController.LocalCharacter, PirateEvents.FlagshipNotoriety);
+                            PirateBounties.AddTrophy(_saveController.LocalCharacter);
+                            _saveController.SaveNow();
+                            _p1.Hud?.ShowBanner("AMMIRAGLIA ABBATTUTA!", $"Trofeo navale sbloccato! +{PirateEvents.FlagshipNotoriety} Notorietà.");
+                        }
+                    },
                     ShipsSail = !_isAutomated
                 };
                 _worldRoot.AddChild(_skyIslands);
@@ -824,6 +908,26 @@ namespace DesertPrototype
                 s.Player.OtherRopes = sky.Lines;
                 // the columns of warm air beside the islands lift a wingsuit; underground there is no sky
                 s.Player.Parkour.Updraft = p => _dungeonController?.InDungeon == true || !IsInstanceValid(sky) ? 0f : sky.Updraft(p);
+                s.Player.Parkour.AllowDesertMoves = () => _dungeonController?.InDungeon != true;
+            }
+        }
+
+        private void AdvanceBounty(PirateBounties.BountyKind kind, int delta = 1)
+        {
+            if (!Edition.Pirate || _bounties == null) return;
+            for (int i = 0; i < _bounties.Count; i++)
+            {
+                PirateBounties.Bounty b = _bounties[i];
+                if (b.Kind != kind || !b.Advance(delta)) continue;
+                _cathedralWorks?.Bank.Deposit(Risorse.Oboli, b.Doubloons);
+                string rank = "Capitano";
+                if (_saveController?.LocalCharacter != null)
+                {
+                    int n = PirateBounties.AddNotoriety(_saveController.LocalCharacter, b.Notoriety);
+                    rank = PirateBounties.RankFor(n).Title;
+                    _saveController.SaveNow();
+                }
+                _p1.Hud?.ShowBanner($"TAGLIA COMPLETATA: {b.Title.ToUpperInvariant()}", $"+{b.Doubloons} dobloni · +{b.Notoriety} notorietà ({rank})");
             }
         }
 
@@ -987,6 +1091,11 @@ namespace DesertPrototype
                 _hudController?.SetScoreboardOpen(_scoreboardOpen);
             }
             _f8PressedPrev = f8Down;
+
+            bool f3Down = Input.IsKeyPressed(Key.F3);
+            if (f3Down && !_f3PressedPrev && _p1.Hud != null)
+                _p1.Hud.ShowFps = !_p1.Hud.ShowFps;
+            _f3PressedPrev = f3Down;
 
             // N hides and shows the corner map, as in Unity
             bool nDown = Input.IsKeyPressed(Key.N);

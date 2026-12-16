@@ -148,6 +148,8 @@ namespace DesertPrototype
         public Action<int, string> OnToast { get; set; }
         /// <summary>A kill of a player's: whose, what did it, whether in the head, and whether it was a boss.</summary>
         public Action<int, PryingEyes.DamageSource, bool, bool> OnKillCredited { get; set; }
+        /// <summary>(archetype name, killedByBlast) — used by Pirati dei Kalewi bounties.</summary>
+        public Action<string, bool> OnEnemyArchetypeKilled { get; set; }
         /// <summary>(how many, towards where) More of the floor's own come; only the catacombs have them to spare.</summary>
         public Action<int, Vector3> Reinforcements { get; set; }
         /// <summary>(the nearest player, title) The lord of a place has heard them coming.</summary>
@@ -175,6 +177,7 @@ namespace DesertPrototype
         private readonly Dictionary<int, float> _gunHitAt = new();     // by seat: when a gunman's bullet last hit them
         private HitscanShooter _fx;
         private bool _wasSuspended;
+        private bool _sniperWarned;
         private const float GunEye = 1.52f;
 
         /// <summary>A new day: four more power-ups may fall.</summary>
@@ -321,6 +324,7 @@ namespace DesertPrototype
         /// <summary>The bike is going through (or has gone through) this one.</summary>
         public void MarkRunOver(EnemyRig rig, bool on)
         {
+            if (GodotObject.IsInstanceValid(rig)) rig.FinalBlow = on;
             for (int i = 0; i < _enemies.Count; i++)
             {
                 if (_enemies[i].Rig == rig)
@@ -356,6 +360,7 @@ namespace DesertPrototype
 
         public void ClearAll()
         {
+            _sniperWarned = false;
             for (int i = _enemies.Count - 1; i >= 0; i--)
                 if (GodotObject.IsInstanceValid(_enemies[i].Rig)) _enemies[i].Rig.QueueFree();
             _enemies.Clear();
@@ -651,7 +656,7 @@ namespace DesertPrototype
                 if (!IsSpawnClear(c)) continue;
 
                 string kind = DesertBestiary.PickDesert(new PryingEyes.Proc.Rng(_rng.Next(1, 1 << 28)), PryingEyes.Proc.Theme.Albergo, danger);
-                if (DesertBestiary.IsFlying(kind) && !night) kind = "Monaco";   // the eyes come out at night
+                if (DesertBestiary.IsFlying(kind) && !night && !Edition.Pirate) kind = "Monaco";   // the eyes come out at night; pirate parrots fly by day too
                 bool armed = kind is "Soldato" or "Predone";
                 if (!armed) kind = Recast(kind, c);
                 // Pirati dei Kalewi: boarders come down from the sky, by night when awake and now and then by day
@@ -902,7 +907,7 @@ namespace DesertPrototype
         public EnemyRig SpawnEnemy(string kindName, Vector3 pos, bool dormant = true, int branchOverride = -1, string customBossTitle = null,
             Func<float, float> health = null, int round = 0, bool boss = false, Color? tint = null)
         {
-            kindName = Recast(kindName, pos);
+            if (!boss) kindName = Recast(kindName, pos);
             Species kind = DesertBestiary.Of(kindName);
             float danger = Danger(pos.X, pos.Z);
             int branch = branchOverride >= 0 ? branchOverride : DropBranch(pos);
@@ -1114,6 +1119,15 @@ namespace DesertPrototype
                 if (tracked.KindName == "Portachiavi") OnPlaySound?.Invoke("bell", r.GlobalPosition + Vector3.Up * 1.4f, 0.65f, 1.6f);
                 else if (r.IsFlying) OnPlaySound?.Invoke("whizz", r.AimPoint, 0.55f, 0.7f);
                 else OnPlaySound?.Invoke("knife_swish", r.GlobalPosition + Vector3.Up * 1.2f, 0.8f, r.ModelScale > 1.2f ? 0.58f : 0.72f);
+                if (!r.IsFlying)
+                {
+                    Color arcTint = r.IsBoss ? new Color(1f, 0.45f, 0.14f)
+                        : tracked.KindName == Corsairs.Drowned ? new Color(0.58f, 0.90f, 0.84f)
+                        : new Color(0.92f, 0.90f, 0.84f);
+                    float arcRad = r.IsBoss ? 2.15f : 1.35f * Math.Clamp(r.ModelScale, 0.85f, 1.4f);
+                    ImpactFx.Of(this)?.SlashArc(r.GlobalPosition + Vector3.Up * (1.15f * r.ModelScale),
+                        -r.GlobalBasis.Z, r.GlobalBasis.X, arcTint, arcRad, heavy: r.IsBoss || r.IsEnraged);
+                }
             };
 
             rig.OnShotCharge = r => OnPlaySound?.Invoke("scope_tone", r.AimPoint, 0.6f, 0.45f);
@@ -1154,9 +1168,25 @@ namespace DesertPrototype
 
             rig.OnPlagueBurst = (r, center) => PlagueBurst(r, center);
 
+            rig.OnBossRingStart = (r, center) =>
+            {
+                OnPlaySound?.Invoke("boss_roar", center + Vector3.Up * 2f, 0.9f, 1.08f);
+                ImpactFx.Of(this)?.AlarmWave(center + Vector3.Up * 0.4f, new Color(1f, 0.42f, 0.12f), 3.6f);
+            };
+
+            rig.OnBossEnrage = r =>
+            {
+                OnPlaySound?.Invoke("boss_roar", r.GlobalPosition + Vector3.Up * 2f, 1.0f, 0.92f);
+                ImpactFx.Of(this)?.AlarmWave(r.GlobalPosition + Vector3.Up * 1.4f, new Color(1f, 0.26f, 0.08f), 4.2f);
+                if (!string.IsNullOrEmpty(r.BossTitle))
+                    OnToast?.Invoke(-1, $"{Edition.T(r.BossTitle)} è furioso!");
+            };
+
             rig.OnBossRingWave = (r, center, radius) =>
             {
                 OnPlaySound?.Invoke("blast", center, 0.95f, 0.72f);
+                ImpactFx.Of(this)?.Blast(center + Vector3.Up * 0.4f, radius, new Color(1f, 0.35f, 0.1f));
+                BodyDown(center, 12f, radius * 0.55f);
                 float damage = r.IsEnraged ? 28f : 22f;
                 foreach (DesertTarget t in Party)
                 {
@@ -1187,9 +1217,18 @@ namespace DesertPrototype
                 }
             };
 
+            rig.CanBeginMelee = _ => CountMeleeSwinging() < 3;
             rig.OneShot = () => InstaKillActive;
             rig.OnKilled = r => HandleEnemyKilled(tracked);
             WireCorsair(tracked);
+        }
+
+        private int CountMeleeSwinging()
+        {
+            int n = 0;
+            for (int i = 0; i < _enemies.Count; i++)
+                if (GodotObject.IsInstanceValid(_enemies[i].Rig) && !_enemies[i].Rig.IsDead && _enemies[i].Rig.IsSwinging) n++;
+            return n;
         }
 
         // ------------------------------------------------------------------ Bolts & the plague
@@ -1378,6 +1417,7 @@ namespace DesertPrototype
             var tint = new Color(def.flashColor.r, def.flashColor.g, def.flashColor.b);
             flash.Fire(0.17f * def.flash * (float)GD.RandRange(0.85, 1.15), Colors.White.Lerp(tint, 0.7f),
                        lightEnergy: (longRifle ? 3f : 1.6f) * def.flash, lightSeconds: 0.06f, lightColor: tint, lightRange: longRifle ? 7f : 4.5f);
+            ImpactFx.Of(this)?.MuzzleSmoke(muzzle, ahead);
         }
 
         private readonly MuzzleFlash[] _gunFlashes = new MuzzleFlash[8];
@@ -1491,7 +1531,15 @@ namespace DesertPrototype
                         IsNight = () => IsNight,
                         CanTakeFireTurn = () => _fireTurns.Take(sniperId, ts.Quarry?.Seat ?? 0, sniper: true, _timeSec, SniperAim.FirstAim + 0.5f),
                         ReleaseFireTurn = () => _fireTurns.Release(sniperId),
-                        OnAimStarted = pos => OnPlaySound?.Invoke("scope_glint", pos, 0.35f, 1.0f),
+                        OnAimStarted = pos =>
+                        {
+                            OnPlaySound?.Invoke("scope_glint", pos, 0.35f, 1.0f);
+                            if (!_sniperWarned)
+                            {
+                                _sniperWarned = true;
+                                OnToast?.Invoke(-1, "Un cecchino ti ha preso di mira: guarda il raggio rosso e trova riparo!");
+                            }
+                        },
                         OnAimLocked = pos => OnPlaySound?.Invoke("sniper_lock", pos, 0.85f, 1.0f),
                         OnShotFired = (origin, aimedAt, hitPlayer) =>
                         {
@@ -1802,18 +1850,36 @@ namespace DesertPrototype
                 if (t == null) continue;
                 Vector3 playerPos = t.Position();
 
-                // Sidearm fallback when player climbs under tower (< 18m flat)
+                // Sidearm fallback when player climbs under tower (< 18m flat): real cone spread + fire turn instead of coin flip
                 float flat = new Vector2(playerPos.X - ts.Rig.GlobalPosition.X, playerPos.Z - ts.Rig.GlobalPosition.Z).Length();
                 if (flat < Gunmen.SidearmUnder && flat > 1.5f && ts.SidearmCooldown <= 0f)
                 {
                     Arm sidearm = Gunmen.ArmOf(Gunmen.Sidearm);
-                    ts.SidearmCooldown = sidearm.Rest + (float)_rng.NextDouble() * sidearm.RestSpread;
                     Vector3 eye = ts.Rig.GlobalPosition + Vector3.Up * 1.4f;
-                    if (Sights(t, eye, out float seen))
+                    if (Sights(t, eye, out float seen) && _fireTurns.Take(ts.Id, t.Seat, sniper: false, _timeSec, 0.55f))
                     {
+                        ts.SidearmCooldown = sidearm.Rest + (float)_rng.NextDouble() * sidearm.RestSpread;
+                        Vector3 aimTarget = t.At(seen);
+                        Vector3 to = aimTarget - eye;
+                        float dist = MathF.Max(0.5f, to.Length());
+                        Vector3 dir = to / dist;
+                        float pSpeed = t.Velocity().Length();
+                        float coneDeg = Marksmanship.Cone(sidearm.Spread, 0.4f, 0f, dist, false, IsNight, false, pSpeed, 10f);
+                        float spread = Mathf.DegToRad(coneDeg);
+                        float yawOff = ((float)_rng.NextDouble() * 2f - 1f) * spread;
+                        float pitchOff = ((float)_rng.NextDouble() * 2f - 1f) * spread;
+                        Vector3 right = dir.Cross(Vector3.Up);
+                        if (right.LengthSquared() < 1e-4f) right = Vector3.Right;
+                        else right = right.Normalized();
+                        Vector3 up = right.Cross(dir).Normalized();
+                        Vector3 shotDir = (dir + right * yawOff + up * pitchOff).Normalized();
+                        Vector3 end = eye + shotDir * (dist + 6f);
                         HearShot(Gunmen.Sidearm, eye, 0.85f, 1f, longRifle: false);
-                        ShotEffects(Gunmen.Sidearm, eye, new List<Vector3> { t.At(seen) }, longRifle: false);
-                        if (_rng.NextDouble() < 0.45)
+                        ShotEffects(Gunmen.Sidearm, eye, new List<Vector3> { end }, longRifle: false);
+                        // hit check: closest approach of the spread ray to target chest within player radius
+                        Vector3 rel = aimTarget - eye;
+                        float along = Math.Clamp(rel.Dot(shotDir), 0f, dist + 2f);
+                        if ((eye + shotDir * along).DistanceTo(aimTarget) <= 0.48f)
                             t.Hurt?.Invoke(sidearm.Damage, eye, "Cecchino");
                     }
                 }
@@ -1838,6 +1904,7 @@ namespace DesertPrototype
                 : te.Rig.KilledByBlast ? PryingEyes.DamageSource.Esplosione
                 : PryingEyes.DamageSource.Gun;
             OnKillCredited?.Invoke(who, source, te.Rig.KilledByHeadshot, te.Rig.IsBoss);
+            OnEnemyArchetypeKilled?.Invoke(te.KindName, te.Rig.KilledByBlast);
 
             // Unity's table (Punti); the Cardinal carries a prize on top
             int pts = PryingEyes.Punti.PerUccisione(source, te.Rig.KilledByHeadshot);
@@ -1848,6 +1915,7 @@ namespace DesertPrototype
             Vector3 dropPos = te.Rig.GlobalPosition;
             SpawnLoot(te.KindName, te.Branch, source, dropPos);
             if (te.IsGunman) DropAmmoBox(dropPos, always: false);
+            if (te.KindName == "Cardinale") SpawnAmmoGift(dropPos);
 
             if (te.Rig.IsBoss)
             {
@@ -1882,6 +1950,7 @@ namespace DesertPrototype
                 : ts.Rig.KilledByMagic ? PryingEyes.DamageSource.Magia
                 : PryingEyes.DamageSource.Gun;
             OnKillCredited?.Invoke(who, source, ts.Rig.KilledByHeadshot, false);
+            OnEnemyArchetypeKilled?.Invoke("Cecchino", false);
             int pts = KillPoints(PryingEyes.Punti.PerUccisione(source, ts.Rig.KilledByHeadshot));
             OnAwardPoints?.Invoke(who, DoublePointsActive ? pts * 2 : pts);
 

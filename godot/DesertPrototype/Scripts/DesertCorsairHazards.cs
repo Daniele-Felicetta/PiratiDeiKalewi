@@ -19,7 +19,7 @@ namespace DesertPrototype
         private List<DesertTarget> _party;
         private EnemyRig _rig;
         private Vector3 _dir, _stoppedAt;
-        private float _flown, _back = -1f;
+        private float _flown, _back = -1f, _trailTimer;
         private DesertTarget _hooked;
         private Node3D _tip;
         private MeshInstance3D _rope;
@@ -83,6 +83,12 @@ namespace DesertPrototype
                 }
                 tip += _dir * MathF.Max(0f, first);
                 _flown += first;
+                _trailTimer -= dt;
+                if (_trailTimer <= 0f)
+                {
+                    _trailTimer = 0.045f;
+                    ImpactFx.Of(this)?.FuseSparks(tip - _dir * 0.12f, 1, new Color(0.82f, 0.90f, 1f));
+                }
                 if (victim != null)
                 {
                     _hooked = victim;
@@ -136,7 +142,9 @@ namespace DesertPrototype
             if (!_rope.Visible) return;
             Vector3 y = along / length;
             Vector3 x = y.Cross(MathF.Abs(y.Y) < 0.95f ? Vector3.Up : Vector3.Right).Normalized();
-            _rope.GlobalTransform = new Transform3D(new Basis(x, y * length, x.Cross(y)), (from + to) * 0.5f);
+            Vector3 mid = (from + to) * 0.5f;
+            if (_hooked != null) mid += x * (MathF.Sin(_back * 85f) * 0.022f);
+            _rope.GlobalTransform = new Transform3D(new Basis(x, y * length, x.Cross(y)), mid);
         }
 
         private float WallDistance(Vector3 from, float distance)
@@ -156,15 +164,16 @@ namespace DesertPrototype
     {
         private const float Radius = 0.14f;
 
-        private static StandardMaterial3D _iron, _spark;
+        private static StandardMaterial3D _iron, _spark, _dangerMat;
         private static SphereMesh _ball, _sparkMesh;
         private static CylinderMesh _fuseMesh;
+        private static TorusMesh _dangerMesh;
 
         private Vector3 _vel;
-        private float _gravity, _fuse;
+        private float _gravity, _fuse, _sparkTimer;
         private bool _resting, _landed;
         private Node3D _body;
-        private MeshInstance3D _sparkNode;
+        private MeshInstance3D _sparkNode, _dangerRing;
         private OmniLight3D _light;
 
         public Action<Vector3> OnBurst, OnLand;
@@ -200,6 +209,25 @@ namespace DesertPrototype
             _sparkNode = new MeshInstance3D { Mesh = _sparkMesh, MaterialOverride = _spark, Position = new Vector3(0f, Radius + 0.08f, 0f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             _body.AddChild(_sparkNode);
             AddChild(_light = new OmniLight3D { LightColor = new Color(1f, 0.55f, 0.18f), OmniRange = 2.5f, LightEnergy = 1.2f, Position = Vector3.Up * 0.3f });
+            _dangerMesh ??= new TorusMesh { InnerRadius = 0.94f, OuterRadius = 1.0f };
+            _dangerMat ??= new StandardMaterial3D
+            {
+                AlbedoColor = new Color(1f, 0.24f, 0.08f, 0.52f),
+                EmissionEnabled = true,
+                Emission = new Color(1f, 0.34f, 0.08f),
+                EmissionEnergyMultiplier = 2.2f,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+            };
+            _dangerRing = new MeshInstance3D
+            {
+                Name = "DangerRing",
+                Mesh = _dangerMesh,
+                MaterialOverride = _dangerMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false
+            };
+            AddChild(_dangerRing);
         }
 
         public override void _PhysicsProcess(double delta)
@@ -216,6 +244,19 @@ namespace DesertPrototype
             float blink = _fuse < 0.7f ? (MathF.Sin(_fuse * 60f) > 0f ? 1f : 0.2f) : 0.75f + 0.25f * GD.Randf();
             _sparkNode.Scale = Vector3.One * (0.7f + 0.8f * blink);
             _light.LightEnergy = 0.4f + 1.6f * blink;
+            _sparkTimer -= dt;
+            if (_sparkTimer <= 0f)
+            {
+                _sparkTimer = _fuse < 0.7f ? 0.035f : 0.06f;
+                ImpactFx.Of(this)?.FuseSparks(_sparkNode.GlobalPosition, _fuse < 0.7f ? 3 : 1, new Color(1f, 0.56f, 0.14f));
+            }
+            if (_landed && _dangerRing != null)
+            {
+                _dangerRing.Visible = true;
+                float r = Corsairs.BombRadius * (0.96f + 0.04f * blink);
+                _dangerRing.Position = new Vector3(0f, -Radius + 0.04f, 0f);
+                _dangerRing.Scale = new Vector3(r, 0.25f + 0.2f * blink, r);
+            }
             if (_resting) return;
 
             _vel.Y -= _gravity * dt;

@@ -18,11 +18,24 @@ namespace DesertPrototype
             TitleSize = Edition.Pirate ? 62 : 79,
             Subtitle = Edition.T("Il Grand Hotel non chiude mai."),
             Tagline = Edition.T("Voi guardate. Lui vi vede."),
-            Version = "ANTEPRIMA GODOT",
+            Version = ProjectSettings.GetSetting("application/config/version", "ANTEPRIMA GODOT").AsString(),
             SettingsTitle = Edition.T("Il vostro soggiorno"),
             SettingsKicker = Edition.T("IMPOSTAZIONI   /   REGISTRO PERSONALE"),
             GuideKicker = Edition.T("COME SI GIOCA   /   GUIDA DELL'OSPITE"),
-            Tips = new[]
+            Tips = Edition.Pirate ? new[]
+            {
+                "Alt (o R3 tenuto) lancia il rampino: si aggancia a rocce, alberi e scafi.",
+                "Le armi appese ai muri si comprano con F (o tieni X): il cartello dice il prezzo.",
+                "T (o croce su) accende la torcia; quando si indebolisce, Y cambia la pila.",
+                Edition.T("M apre la mappa, Tab il registro."),
+                "Chi muore perde metà dei punti e l'ultimo perk: spendeteli prima di allontanarvi.",
+                "Abbatti i tiratori sulle corde per rallentare una nave-isola nemica, poi sali dalla corda di poppa.",
+                "Spingarde sui fianchi e granatieri sul ponte: muoviti di lato quando vedi la miccia accendersi.",
+                "Conquista una nave nemica ripulendo ponte, stiva e ponte cannoni: il bottino resta ad attenderti.",
+                "Premi 3 per estrarre la sciabola d'abbordaggio: tieni Mouse dx per parare i colpi, Maiusc+Click per un fendente pesante.",
+                "Usa i cannoni sulle fiancate della tua isola con F (R cambia palla piena / incatenata) per affondare le navi nemiche.",
+                "Segui la X rossa sulla mappa per dissotterrare tesori sepolti e completare le Taglie della spedizione."
+            } : new[]
             {
                 "Alt lancia il rampino: si aggancia a quello che inquadri.",
                 "Le armi appese ai muri si comprano con F: il cartello dice il prezzo.",
@@ -51,8 +64,8 @@ namespace DesertPrototype
                     Columns = new[]
                     {
                         "#MOVIMENTO\nW A S D|Muoviti\nMaiusc|Corri\nC / Ctrl|Abbassati\nSpazio|Salta, aliante\nAlt|Rampino\n"
-                            + "Q / E in mira|Sporgiti\nF|Usa, monta in moto\n\n#COMBATTIMENTO\nMouse sx|Spara\nMouse dx|Mira\nR|Ricarica\n"
-                            + "1 / 2|Cambia arma\nB|Modo di fuoco\nV|Coltello",
+                            + "Q / E in mira|Sporgiti\nF|Usa, cannoni, scava, moto\n\n#COMBATTIMENTO\nMouse sx|Spara / fendente\nMouse dx|Mira / parata\nR|Ricarica / munizione cannone\n"
+                            + "1 / 2 / 3|Armi / Sciabola\nB|Modo di fuoco\nV|Coltello\nI|Ispeziona arma",
                         Edition.T("#EQUIPAGGIAMENTO\nZ (o 3)|Acqua santa\n4|Carillon\n5|Mina\nT|Torcia\nY|Cambia la pila\n\n#MAGIE\nQ|Magia\nX|Sigillo\nG|Occhio della Torre"),
                         Edition.T("#ORIENTARSI\nM|Mappa\nTab|Registro\nF8|Tabellone\n\n#ALTRO\nF5|Visuale\nEsc|Pausa")
                     }

@@ -66,6 +66,11 @@ namespace DesertPrototype
             }.Pooled();
             Add(c, lamp);
             if (casts) lamp.AddToGroup(DesertRoomLights.ShadowedLamps);
+            if (range >= 6f && angle <= 75f && !DesertRoomLights.LightPicture && c.Shafts < LightShaftRig.MaxPerFloor)
+            {
+                c.Shafts++;
+                LightShaftRig.Attach(c.Parent, at + way * 0.25f, way, colour, MathF.Min(range * 0.72f, 9f), Math.Clamp(range * 0.18f, 0.9f, 2.2f), DesertRoomLights.LightPicture);
+            }
             return lamp;
         }
 

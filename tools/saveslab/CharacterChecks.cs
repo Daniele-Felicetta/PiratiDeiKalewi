@@ -115,6 +115,28 @@ static partial class Program
         var sailed = CharacterRecord.FromJson(CharacterSchema.Format.Read(CharacterSchema.Format.Write(captain.ToJson())).Document);
         Check("PIRATE_ISLAND_SURVIVES_A_SAVE", starts && PirateIslands.Of(sailed) == 2 && sailed.extras.Path("future", "x").AsInt() == 1,
             sailed.extras.ToJson(), "the first island until one is chosen, then the chosen one, the other extras untouched");
+
+        // ---- pirate traits, notoriety ranks, trophies and bounties (extras, v1 compatible)
+        var tPalme = PirateTraits.ForIsland(0);
+        var tCorallo = PirateTraits.ForIsland(1);
+        var tFunghi = PirateTraits.ForIsland(2);
+        Check("PIRATE_TRAITS_DISTINCT", tPalme.HaulSpeedMult > 1.1f && tCorallo.BonusShield >= 20f && tFunghi.EssenceRegenMult > 1.1f,
+            $"{tPalme.Title}/{tCorallo.Title}/{tFunghi.Title}", "each island grants a distinct gameplay bonus");
+        PirateBounties.AddNotoriety(sailed, 500);
+        PirateBounties.AddTrophy(sailed);
+        var backPirate = CharacterRecord.FromJson(CharacterSchema.Format.Read(CharacterSchema.Format.Write(sailed.ToJson())).Document);
+        Check("PIRATE_NOTORIETY_AND_TROPHIES_SAVE", PirateBounties.GetNotoriety(backPirate) == 500
+            && PirateBounties.RankFor(PirateBounties.GetNotoriety(backPirate)).Title == "Corsaro"
+            && PirateBounties.GetTrophies(backPirate) == 1,
+            $"notoriety={PirateBounties.GetNotoriety(backPirate)}, trophies={PirateBounties.GetTrophies(backPirate)}", "rank and trophies survive round-trip in extras");
+        var bounties = PirateBounties.PickForRun(42, 3);
+        Check("PIRATE_BOUNTIES_PICK_UNIQUE", bounties.Count == 3 && bounties.Select(b => b.Kind).Distinct().Count() == 3
+            && bounties.All(b => b.Doubloons > 0 && b.Notoriety > 0 && !b.Completed),
+            string.Join(",", bounties.Select(b => b.Title)), "three unique active bounties with positive rewards");
+        bool finished = false;
+        for (int k = 0; k < bounties[0].Target; k++) finished = bounties[0].Advance();
+        Check("PIRATE_BOUNTY_ADVANCES_ONCE", finished && bounties[0].Completed && !bounties[0].Advance(),
+            $"{bounties[0].Progress}/{bounties[0].Target}", "completes at target and is idempotent thereafter");
         PirateIslands.Choose(sailed, 99);
         int beyond = PirateIslands.Of(sailed);
         PirateIslands.Choose(sailed, -1);

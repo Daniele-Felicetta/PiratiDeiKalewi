@@ -302,6 +302,12 @@ namespace DesertPrototype
 
             public void Beam(Node3D beam) => _beam = beam;
 
+            public void TintLamps(Color tint)
+            {
+                for (int i = 0; i < _lamps.Count; i++)
+                    if (IsInstanceValid(_lamps[i].light)) _lamps[i].light.LightColor = tint;
+            }
+
             public void Rope(Material material)
             {
                 var mesh = new CylinderMesh { TopRadius = 0.06f, BottomRadius = 0.06f, Height = 1f, RadialSegments = 8, Rings = 0 };
@@ -384,7 +390,7 @@ namespace DesertPrototype
                 float most = Mathf.Max(0.6f, RopeLength - 0.2f);
                 depth = Mathf.Clamp(top.Y - origin.Y, 0.6f, most);
                 point = default;
-                if (new Vector2(top.X - origin.X, top.Z - origin.Z).Length() > range + 2f) return false;
+                if (new Vector2(top.X - origin.X, top.Z - origin.Z).Length() > range + 2f + RopeDrag * 0.28f) return false;
                 Vector2 flat = new(dir.X, dir.Z);
                 if (flat.LengthSquared() >= 1e-4f)
                     for (int i = 0; i < 4; i++)

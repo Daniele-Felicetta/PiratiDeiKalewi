@@ -138,6 +138,7 @@ namespace GodotKit
         private string _homeText = "";
 
         // Crosshair & Hitmarkers
+        public bool PirateMarks { get; set; }
         private float _crosshairGap = 8f;
         private float _crosshairGapTarget = 8f;
         private float _adsFrac = 0f;
@@ -740,7 +741,11 @@ namespace GodotKit
             DrawMedalPopup(center.X);
             DrawPromptAndToast(center.X, center.Y, sz.Y);
             if (ShowFps)
-                DrawShadowText(new Vector2(center.X - 60f, 18f), $"{Engine.GetFramesPerSecond()} FPS", HorizontalAlignment.Center, 120f, 14, Dim);
+            {
+                double fps = Engine.GetFramesPerSecond();
+                double ms = fps > 0.1 ? 1000.0 / fps : 0.0;
+                DrawShadowText(new Vector2(leftX + 18f, 16f), $"{fps:0} FPS · {ms:0.0} ms", HorizontalAlignment.Left, 180f, 13, Dim);
+            }
             DrawScoreboard(center);
         }
 
@@ -817,6 +822,17 @@ namespace GodotKit
             var red = new Color(1f, 0.30f, 0.22f, 0.92f);
             foreach (Vector2 p in EyeMarks)
             {
+                if (PirateMarks)
+                {
+                    Vector2[] diamond =
+                    {
+                        p + new Vector2(0f, -9f), p + new Vector2(9f, 0f),
+                        p + new Vector2(0f, 9f), p + new Vector2(-9f, 0f), p + new Vector2(0f, -9f)
+                    };
+                    DrawPolyline(diamond, red, 1.8f, true);
+                    this.DrawDisc(p, 2.2f, red);
+                    continue;
+                }
                 // an open eye: two lids and a pupil
                 this.DrawArcBand(p + new Vector2(0f, 6f), 12f, Mathf.DegToRad(210f), Mathf.DegToRad(330f), red, 2f);
                 this.DrawArcBand(p - new Vector2(0f, 6f), 12f, Mathf.DegToRad(30f), Mathf.DegToRad(150f), red, 2f);
@@ -1047,8 +1063,10 @@ namespace GodotKit
                 DrawShadowText(new Vector2(panelRight - barW - 130f, magicY + 4f), Wording.F($"ESSENZA {Mathf.FloorToInt(_essence)}"), HorizontalAlignment.Right, 122f, 11, Dim);
 
                 float slotY = magicY - 46f;
-                DrawMagicDisc(new Vector2(panelRight - 20f, slotY + 19f), "3", _spellCdFrac, !string.IsNullOrEmpty(_spellName));
-                DrawMagicDisc(new Vector2(panelRight - 72f, slotY + 19f), "3*", _infusionCdFrac, !string.IsNullOrEmpty(_infusionName));
+                string spellKey = _useControllerMode ? "LB" : "Q";
+                string sealKey = _useControllerMode ? "LB ▮" : "X";
+                DrawMagicDisc(new Vector2(panelRight - 20f, slotY + 19f), spellKey, _spellCdFrac, !string.IsNullOrEmpty(_spellName));
+                DrawMagicDisc(new Vector2(panelRight - 72f, slotY + 19f), sealKey, _infusionCdFrac, !string.IsNullOrEmpty(_infusionName));
 
                 if (_infusionActiveFrac > 0f)
                 {
@@ -1196,6 +1214,8 @@ namespace GodotKit
         private void DrawHomeGuide(float centerX)
         {
             if (!_showHomeArrow) return;
+            float pillAlpha = Mathf.Lerp(0.42f, 0.78f, _glare);
+            DrawRect(new Rect2(centerX - 118f, 14f, 236f, 52f), new Color(0.03f, 0.025f, 0.02f, pillAlpha));
             Vector2 arrowCenter = new Vector2(centerX, 34f);
             Vector2 dir = new Vector2(Mathf.Sin(_homeAngleRad), -Mathf.Cos(_homeAngleRad));
             Vector2 side = new Vector2(-dir.Y, dir.X);

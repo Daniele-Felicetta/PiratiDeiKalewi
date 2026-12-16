@@ -410,6 +410,7 @@ namespace DesertPrototype.Facades
             {
                 case PaneKind.Cross: CrossLoop(mb, st, p, w, fill, depth); return;
                 case PaneKind.Eye:
+                    if (PryingEyes.Edition.Pirate) { CrossLoop(mb, st, p, w, fill, depth); return; }
                     Oculus(mb, st, p, c, (sill + head) * 0.5f, hw, f, fd, fill, depth, w.fill == Fill.Glass || w.fill == Fill.Lit);
                     if (w.fill == Fill.Broken) Tri(mb, st.glass, p.P(c - hw * 0.8f, sill + 0.2f, 0.019f), p.P(c + hw * 0.1f, sill + 0.05f, 0.019f), p.P(c - hw * 0.3f, sill + 0.55f, 0.019f), p.n);
                     return;
@@ -523,11 +524,12 @@ namespace DesertPrototype.Facades
             Solid(mb, m, p, c - hw - 0.05f, c + hw + 0.05f, head - 0.33f, head - 0.295f, fd + 0.014f, fd + 0.038f);
         }
 
-        /// <summary>An arrow loop in the shape of a cross, cut through a plate of four big stones.</summary>
+        /// <summary>An arrow loop in the shape of a cross, cut through a plate of four big stones (vertical fort slit in Pirate edition).</summary>
         static void CrossLoop(MeshBuilder mb, FacadeStyle st, in WallPlane p, TowerWindow w, Material fill, float depth)
         {
             float c = w.c, sill = w.sill, head = w.head, mid = sill + (head - sill) * 0.62f;
-            const float arm = 0.25f, slit = 0.07f, half = 0.43f, d = 0.065f;
+            float arm = PryingEyes.Edition.Pirate ? 0.07f : 0.25f;
+            const float slit = 0.07f, half = 0.43f, d = 0.065f;
             Panel(mb, fill, p, c - arm - 0.01f, c + arm + 0.01f, sill, head, depth);
             for (int side = -1; side <= 1; side += 2)
             {

@@ -191,7 +191,7 @@ namespace DesertPrototype
             }, null);
         }
 
-        public static RoomBox RoomBoxFromPlan(Room r, RoomSurfaces surfaces = null)
+        public static RoomBox RoomBoxFromPlan(Room r, RoomSurfaces? surfaces = null)
         {
             // Ruined rooms are open to the sky (the cathedral nave until the vaults are built, collapsed halls), and the
             // walls of a crumbled one end in teeth.

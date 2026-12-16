@@ -86,7 +86,13 @@ namespace DesertPrototype
                 float inHatch = Floor(new Vector3(-0.9f, 2f, 6f)), onDeck = Floor(new Vector3(-3f, 2f, -3f));
                 Require(inHatch < -0.6f && MathF.Abs(onDeck - DesertIsland.DeckY) < 0.3f, $"Down the hatch the floor is at {inHatch:F2}, beside it at {onDeck:F2}");
 
-                // it carries whoever stands on it
+                // it carries whoever stands on it, and its stern rope can be grabbed from behind while sailing
+                Vector3 ropeFoot = ship.RopePointAt(ship.RopeLength - 0.5f);
+                Vector3 behind = ropeFoot - new Vector3(S.AheadX(ship.Yaw), 0f, S.AheadZ(ship.Yaw)) * 2.2f + Vector3.Up * 1.4f;
+                Vector3 toRope = (ropeFoot + Vector3.Up * 1.4f - behind).Normalized();
+                Require(ship.TryAimRope(behind, toRope, DesertIsland.GrabReach, out _, out _),
+                    "Could not grab a sailing ship's stern rope from behind");
+
                 Vector3 local = new(8f, DesertIsland.DeckY + 0.3f, 4f);
                 player.Teleport(ship.WorldOf(local));
                 await Physics(perSecond * 2);
@@ -113,6 +119,27 @@ namespace DesertPrototype
                 Require(!_skyIslands.Ships.Contains(ship), "A ship far from everybody did not go");
                 GD.Print($"AUTOTEST: ships: one sailed {sailed:F0} m, its belly {under:F0} m up, {S.Crew().Length} crew on three floors joined by the stairwell, "
                          + $"its broadside struck after {framesHeld / (float)perSecond:F1} s, it carried the player, stopped without haulers, was taken and went");
+
+                player.Teleport(spot);
+                for (int i = 0; i < 10 && _skyIslands.Ships.Count < 4; i++) _skyIslands.TrySpawnShip();
+                DesertSkyIslandSystem.SkyShip[] fleet = _skyIslands.Ships.ToArray();
+                Require(fleet.Length >= 4, $"Only {fleet.Length} ships found room on the approach ring");
+                foreach (var vessel in fleet)
+                {
+                    Vector3 pos = vessel.GlobalPosition;
+                    float radius = new Vector2(spot.X - pos.X, spot.Z - pos.Z).Length();
+                    Require(MathF.Abs(radius - S.SpawnFar) < 1f, $"A fleet ship started {radius:F1} m away");
+                    foreach (var other in fleet)
+                    {
+                        if (other.Serial <= vessel.Serial) continue;
+                        Vector3 separation = pos - other.GlobalPosition;
+                        Require(new Vector2(separation.X, separation.Z).Length() >= S.Apart, "Two fleet ships spawned too close together");
+                    }
+                }
+                GD.Print($"AUTOTEST: {fleet.Length} ships on separate starting points {S.SpawnFar:F0} m from the player");
+                player.Teleport(spot + new Vector3(S.GoneFar + S.SpawnFar + 200f, 0f, 0f));
+                await Physics(perSecond);
+                Require(_skyIslands.Ships.Count == 0, "The fleet did not clear beyond despawn distance");
             }
             finally
             {

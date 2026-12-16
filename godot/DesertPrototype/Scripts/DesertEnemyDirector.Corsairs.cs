@@ -39,27 +39,29 @@ namespace DesertPrototype
                     rig.HarpoonWindup = Corsairs.HarpoonWindup;
                     rig.HarpoonCooldown = Corsairs.HarpoonCooldown;
                     // the ratchet of the reel as the arm goes back: the warning
-                    rig.OnHarpoonAim = r => OnPlaySound?.Invoke("leverdown", r.HandPoint, 0.8f, 0.7f);
+                    rig.OnHarpoonAim = r => OnPlaySound?.Invoke("corsair_ratchet", r.HandPoint, 0.85f, 1f);
                     rig.OnHarpoon = (r, from, dir) => LaunchHarpoon(tracked, from, dir);
                     break;
                 case EnemyBehaviorKind.Lobber:
+                    rig.OnLobAim = r => OnPlaySound?.Invoke("corsair_fuse", r.HandPoint, 0.64f, 1f);
                     rig.OnLob = (r, from, feet) => LobBomb(tracked, tracked.ThrowFrom?.Invoke(from, feet) ?? from, feet);
                     break;
                 case EnemyBehaviorKind.Hauler:
                     // the rope dropped with a shout, and taken up again
-                    rig.OnLetGo = r => OnPlaySound?.Invoke("whistle", r.AimPoint, 0.7f, 0.7f + (float)_rng.NextDouble() * 0.1f);
-                    rig.OnTakeUp = r => OnPlaySound?.Invoke("leverdown", r.HandPoint, 0.5f, 0.55f);
+                    rig.OnLetGo = r => OnPlaySound?.Invoke("corsair_haul_release", r.AimPoint, 0.7f, 0.92f + (float)_rng.NextDouble() * 0.16f);
+                    rig.OnTakeUp = r => OnPlaySound?.Invoke("corsair_haul_grab", r.HandPoint, 0.62f, 1f);
                     break;
                 case EnemyBehaviorKind.Bomber:
                     rig.FuseSeconds = Corsairs.KegFuse;
                     rig.LightRange = Corsairs.KegLight;
-                    rig.OnFuse = r => OnPlaySound?.Invoke("magia_scintille", r.AimPoint + Vector3.Up * 0.6f, 1f, 1.3f);
+                    rig.OnFuse = r => OnPlaySound?.Invoke("corsair_fuse", r.AimPoint + Vector3.Up * 0.6f, 1f, 0.9f);
                     rig.OnBlast = (r, at) => Blast(r, at, Corsairs.KegRadius, Corsairs.KegNear, Corsairs.KegFar, Corsairs.KegOnCrew, Corsairs.KegOnCrewFar, who);
                     break;
                 case EnemyBehaviorKind.Burrower:
                     rig.OnBreach = r =>
                     {
-                        OnPlaySound?.Invoke("impact_sand", r.GlobalPosition + Vector3.Up * 0.5f, 1f, 0.6f);
+                        OnPlaySound?.Invoke("corsair_sand_breach", r.GlobalPosition + Vector3.Up * 0.5f, 1f, 1f);
+                        ImpactFx.Of(this)?.SandGeyser(r.GlobalPosition, 1.1f);
                         BodyDown(r.GlobalPosition, 7f, 1.4f);
                     };
                     break;
@@ -68,22 +70,29 @@ namespace DesertPrototype
                     rig.Revives = Corsairs.MostRevives;
                     rig.ReviveDelay = Corsairs.ReviveDelay;
                     rig.ReviveShare = Corsairs.ReviveHealth;
-                    rig.OnFallApart = r => OnPlaySound?.Invoke("impact_wood", r.GlobalPosition + Vector3.Up * 0.8f, 0.9f, 1.45f);
-                    rig.OnGetUp = r => OnPlaySound?.Invoke("rattle", r.GlobalPosition + Vector3.Up * 0.8f, 0.7f, 0.6f);
+                    rig.OnFallApart = r => OnPlaySound?.Invoke("corsair_bones_down", r.GlobalPosition + Vector3.Up * 0.8f, 0.9f, 1f);
+                    rig.OnGetUp = r => OnPlaySound?.Invoke("corsair_bones_up", r.GlobalPosition + Vector3.Up * 0.8f, 0.85f, 1f);
                     break;
                 case EnemyBehaviorKind.Boarder:
+                    rig.OnMeleeBegin = r =>
+                    {
+                        OnPlaySound?.Invoke("corsair_axe", r.AimPoint, 0.9f, r.SwingCount % 2 == 0 ? 1.13f : 0.94f);
+                        ImpactFx.Of(this)?.SlashArc(r.GlobalPosition + Vector3.Up * 1.15f, -r.GlobalBasis.Z, r.GlobalBasis.X,
+                            new Color(0.95f, 0.90f, 0.78f), 1.45f, heavy: r.SwingCount % 2 == 1);
+                    };
                     rig.OnTouchDown = r =>
                     {
+                        ImpactFx.Of(this)?.SandGeyser(r.GlobalPosition, 0.85f);
                         BodyDown(r.GlobalPosition, 7f, 1f);
-                        OnPlaySound?.Invoke("impact_sand", r.GlobalPosition, 0.9f, 0.8f);
+                        OnPlaySound?.Invoke("corsair_land", r.GlobalPosition + Vector3.Up * 0.15f, 0.9f, 1f);
                     };
                     break;
                 case EnemyBehaviorKind.Lookout:
                     // the cry: everyone near comes running
                     rig.OnSpotted = r =>
                     {
-                        OnPlaySound?.Invoke("whistle", r.AimPoint, 1f, 1.55f + (float)_rng.NextDouble() * 0.15f);
-                        OnPlaySound?.Invoke("rattle", r.AimPoint, 0.8f, 1.7f);
+                        OnPlaySound?.Invoke("corsair_macaw", r.AimPoint, 1f, 0.94f + (float)_rng.NextDouble() * 0.12f);
+                        ImpactFx.Of(this)?.AlarmWave(r.AimPoint, new Color(0.96f, 0.22f, 0.14f), 2.6f);
                         WakeNearbyPack(r.GlobalPosition, 50f);
                     };
                     break;
@@ -94,7 +103,8 @@ namespace DesertPrototype
         /// <summary>A bomb or a keg goes off: whoever is near and in the open is hurt, the crew worst of all.</summary>
         private void Blast(EnemyRig source, Vector3 centre, float radius, float near, float far, float crewNear, float crewFar, string cause)
         {
-            OnPlaySound?.Invoke("blast", centre, 1f, 0.9f + (float)_rng.NextDouble() * 0.15f);
+            OnPlaySound?.Invoke(cause == Corsairs.Keg ? "corsair_keg_blast" : "corsair_bomb_blast",
+                centre, 1f, 0.95f + (float)_rng.NextDouble() * 0.1f);
             ImpactFx.Of(this)?.Blast(centre, radius, new Color(1f, 0.62f, 0.3f));
             BodyDown(centre, 9f, radius * 0.4f);
             foreach (DesertTarget t in Party)
@@ -109,7 +119,15 @@ namespace DesertPrototype
                 EnemyRig r = te.Rig;
                 if (r == source || !GodotObject.IsInstanceValid(r) || r.IsDead) continue;
                 float damage = Corsairs.Falloff(crewNear, crewFar, centre.DistanceTo(r.AimPoint), radius);
-                if (damage > 0f && HasLineOfSight(centre, r.AimPoint)) r.TakeDamage(damage, false, r.AimPoint, r.AimPoint - centre, true);
+                if (damage > 0f && HasLineOfSight(centre, r.AimPoint))
+                {
+                    if (source != null)
+                    {
+                        if (source.BurstOnItsOwn) r.BurstOnItsOwn = true;
+                        else if (source.LastHitBy >= 0) r.LastHitBy = source.LastHitBy;
+                    }
+                    r.TakeDamage(damage, false, r.AimPoint, r.AimPoint - centre, true);
+                }
             }
         }
 
@@ -117,12 +135,14 @@ namespace DesertPrototype
         private void LaunchHarpoon(TrackedEnemy tracked, Vector3 from, Vector3 dir)
         {
             EnemyRig rig = tracked.Rig;
-            OnPlaySound?.Invoke("knife_swish", from, 1f, 0.5f);
+            OnPlaySound?.Invoke("corsair_harpoon", from, 1f, 1f);
             DesertHarpoon line = DesertHarpoon.Launch(this, Party, rig, from, dir);
             line.OnStrike = t =>
             {
                 if (!GodotObject.IsInstanceValid(rig) || rig.IsDead) return;
-                OnPlaySound?.Invoke("knife_stab", t.At(1.1f), 1f, 0.7f);
+                Vector3 hitAt = t.At(1.1f);
+                OnPlaySound?.Invoke("corsair_impact", hitAt, 1f, 0.88f);
+                ImpactFx.Of(this)?.FuseSparks(hitAt, 7, new Color(1f, 0.74f, 0.32f));
                 t.Hurt?.Invoke(Corsairs.HarpoonDamage, rig.GlobalPosition, tracked.KindName);
                 Vector3 to = rig.GlobalPosition - t.Position();
                 to.Y = 0f;
@@ -130,7 +150,11 @@ namespace DesertPrototype
                 float secs = Corsairs.HaulFor(d);
                 if (secs > 0f && d > 0.01f) t.Yank?.Invoke(to / d * Corsairs.HaulSpeed + Vector3.Up * 2f, secs);
             };
-            line.OnWall = at => OnPlaySound?.Invoke("impact_wood", at, 0.6f, 1.2f);
+            line.OnWall = at =>
+            {
+                OnPlaySound?.Invoke("corsair_impact", at, 0.7f, 1.18f);
+                ImpactFx.Of(this)?.FuseSparks(at, 9, new Color(1f, 0.78f, 0.40f));
+            };
         }
 
         // ------------------------------------------------------------------ the bombs
@@ -143,11 +167,10 @@ namespace DesertPrototype
             Vector3 run = tracked.Quarry?.Velocity() ?? Vector3.Zero;
             Vector3 aim = feet + new Vector3(run.X, 0f, run.Z) * (time * Corsairs.LobLead);
             Corsairs.LobVelocity(aim.X - from.X, aim.Y + 0.15f - from.Y, aim.Z - from.Z, time, BombGravity, out float vx, out float vy, out float vz);
-            OnPlaySound?.Invoke("knife_swish", from, 0.8f, 0.6f);
+            OnPlaySound?.Invoke("corsair_bomb_throw", from, 0.88f, 1f);
             DesertBomb bomb = DesertBomb.Launch(this, from, new Vector3(vx, vy, vz), BombGravity, Corsairs.FuseFor(time));
             bomb.OnBurst = at => Blast(null, at, Corsairs.BombRadius, Corsairs.BombNear, Corsairs.BombFar, Corsairs.BombOnCrew, Corsairs.BombOnCrewFar, tracked.KindName);
-            bomb.OnLand = at => OnPlaySound?.Invoke("impact_sand", at, 0.5f, 1.4f);
-            OnPlaySound?.Invoke("magia_scintille", from, 0.6f, 1.5f);
+            bomb.OnLand = at => OnPlaySound?.Invoke("corsair_bomb_bounce", at, 0.64f, 1f);
         }
 
         // ------------------------------------------------------------------ how they arrive
@@ -175,7 +198,7 @@ namespace DesertPrototype
                 Roam(rig);
                 made++;
             }
-            if (made > 0) OnPlaySound?.Invoke("whistle", p + ahead * 12f + Vector3.Up * 14f, 0.8f, 0.8f);
+            if (made > 0) OnPlaySound?.Invoke("corsair_board", p + ahead * 12f + Vector3.Up * 14f, 0.9f, 1f);
             return made > 0;
         }
 

@@ -31,6 +31,18 @@ namespace DesertPrototype
 
             if (rider.IsInAnyVehicle)
             {
+                if (rider.IsRidingBike && _island != null && !_dungeonController.InDungeon)
+                {
+                    PlayerRig bikePlayer = s.Player;
+                    Vector3 bEye = bikePlayer.Camera != null ? bikePlayer.Camera.GlobalPosition : bikePlayer.GlobalPosition + Vector3.Up * 1.6f;
+                    Vector3 bLook = bikePlayer.Camera != null ? -bikePlayer.Camera.GlobalTransform.Basis.Z : -bikePlayer.GlobalTransform.Basis.Z;
+                    if (_island.FindNearestInteractable(bEye, bLook, noRope: true, out IslandPostKind bikePost, out string bikePostPrompt) &&
+                        bikePost is IslandPostKind.LiftConsole or IslandPostKind.LiftCall or IslandPostKind.LiftBell or IslandPostKind.SlideLever or IslandPostKind.Recall)
+                    {
+                        action = () => _island.UseInteractable(bikePost, bikePlayer);
+                        return $"[F] {bikePostPrompt}";
+                    }
+                }
                 action = () =>
                 {
                     if (rider.IsFlyingPlane) _vehicles.DismountPlane(rider);
@@ -61,6 +73,25 @@ namespace DesertPrototype
             {
                 action = () => DesertSkyIslandSystem.Climb(line, player);
                 return $"[F] {linePrompt}";
+            }
+
+            // 1c. Buried treasure mound (Pirati dei Kalewi)
+            if (_treasures != null && !_dungeonController.InDungeon && _treasures.IsNear(pPos))
+            {
+                action = () => _treasures.Dig();
+                return "[F] SCAVA IL TESORO SEPOLTO";
+            }
+
+            // 1d. Naval deck cannons on the player's island-ship (Pirati dei Kalewi; per-seat ReloadPressed works on keyboard R and pad X)
+            if (Edition.Pirate && _island != null && !_dungeonController.InDungeon && _island.Cannons.Count > 0)
+            {
+                foreach (IslandCannonNode cannon in _island.Cannons)
+                {
+                    if (!IsInstanceValid(cannon) || cannon.GlobalPosition.DistanceTo(pPos) > 3.2f) continue;
+                    if (s.Input.LastSample.ReloadPressed) cannon.ToggleAmmo();
+                    action = () => cannon.TryFire(lookDir);
+                    return $"[F] {cannon.Prompt()}  ·  [R] cambia munizione";
+                }
             }
 
             // 2. Biblioteca, Altare and Armoury: the cathedral's outside, the floor's own books and altar underground

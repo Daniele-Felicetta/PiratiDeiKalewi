@@ -160,6 +160,9 @@ namespace DesertPrototype
         {
             switch (id)
             {
+                case 2:  // Occhio del Gabbiano: a spyglass and gull wings instead of a giant eye
+                    return U(Seg(p, -0.68f, -0.28f, 0.58f, 0.24f, 0.13f), Seg(p, 0.18f, 0.08f, 0.66f, 0.28f, 0.17f),
+                             Arc(p, -0.35f, 0.42f, 0.34f, 0.2f, 2.2f, 0.06f), Arc(p, 0.25f, 0.42f, 0.34f, 0.9f, 2.9f, 0.06f));
                 case 4:  // Gesto Rapido: an open hand with a coin in the palm
                 {
                     float palm = Box(p, 0f, -0.2f, 0.38f, 0.38f, 0.18f);

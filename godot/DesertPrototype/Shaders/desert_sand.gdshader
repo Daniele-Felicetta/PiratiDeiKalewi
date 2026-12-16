@@ -30,8 +30,8 @@ uniform vec4 _DSLakes[2];
 uniform vec4 _DSLakeLevels = vec4(0.0);
 uniform int _DSLakeCount = 0;
 // the flying islands, for their shadows beyond the reach of the shadow map: centre x, deck height, centre z, corner radius
-uniform vec4 _DSCasters[6];
-uniform vec2 _DSCasterHalves[6];
+uniform vec4 _DSCasters[10];
+uniform vec2 _DSCasterHalves[10];
 uniform int _DSCasterCount = 0;
 uniform float _DSCasterFrom = 220.0;
 

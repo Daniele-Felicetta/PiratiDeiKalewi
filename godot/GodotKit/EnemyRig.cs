@@ -177,7 +177,7 @@ namespace GodotKit
         /// <summary>Killed by a spell, or by the fire, blood or acid one left behind.</summary>
         public bool KilledByMagic { get; private set; }
         /// <summary>It burst by itself next to its quarry: nobody's kill.</summary>
-        public bool BurstOnItsOwn { get; private set; }
+        public bool BurstOnItsOwn { get; set; }
         /// <summary>The blow being told about is no hit (fire, bleeding, a drain): nothing to flinch at, nothing to pay.</summary>
         public bool DamageOverTime { get; private set; }
         /// <summary>The attacker who struck last (the game's own id), -1 when nobody's blow is known.</summary>
@@ -189,6 +189,12 @@ namespace GodotKit
         public Action<EnemyRig, Vector3> OnPlagueBurst { get; set; }
         public Action<EnemyRig, Vector3> OnBossSummon { get; set; }
         public Action<EnemyRig, Vector3, float> OnBossRingWave { get; set; }
+        public Action<EnemyRig> OnBossEnrage { get; set; }
+        public Action<EnemyRig, Vector3> OnBossRingStart { get; set; }
+        public Func<EnemyRig, bool> CanBeginMelee { get; set; }
+        public bool IsSwinging => _meleeLock > 0f;
+        /// <summary>When set on the current blow (e.g. motorbike roadkill), revivers cannot get back up.</summary>
+        public bool FinalBlow { get; set; }
         public string ModelPath { get; set; } = "";
         /// <summary>Changes to the model once it is in the tree (costume, accessories).</summary>
         public Action<Node3D> DressVisual { get; set; }
@@ -220,10 +226,12 @@ namespace GodotKit
         }
         private MeshInstance3D _bodyMesh;
         private MeshInstance3D _ringTelegraph;
+        private MeshInstance3D _ringTelegraphOuter;
         private StandardMaterial3D _mat;
         private StandardMaterial3D _flashMat;
         // shared by every enemy: materials made per enemy are garbage for the finalizer, which races the engine
-        private static StandardMaterial3D _flashShared, _tracerMat, _ringMat;
+        private static StandardMaterial3D _flashShared, _tracerMat, _ringMat, _ringOuterMat;
+        private static TorusMesh _ringTorus;
         private static BoxMesh _tracerMesh;
         private static readonly Dictionary<(Material, Color), Material> Tinted = new();
         private readonly List<(MeshInstance3D mesh, int surface, Material original)> _flashSurfaces = new();
@@ -538,8 +546,9 @@ namespace GodotKit
                 Flinch(hitDir);
                 ShowFlash(0);
 
-                // Shaken aim slows gunman volley
+                // Shaken aim slows gunman volley & triggers tactical evade sidestep
                 _shaken = 1f;
+                if (Health > 0f) OnHitEvade();
                 if (Behavior == EnemyBehaviorKind.Gunman && _gunState == 1)
                     _gunTimer += 0.15f;
             }
@@ -608,6 +617,11 @@ namespace GodotKit
                 _ringTelegraph.QueueFree();
                 _ringTelegraph = null;
             }
+            if (_ringTelegraphOuter != null)
+            {
+                _ringTelegraphOuter.QueueFree();
+                _ringTelegraphOuter = null;
+            }
 
             CollisionLayer = 0;
             CollisionMask = 0;
@@ -664,6 +678,7 @@ namespace GodotKit
             TickFlash(dt);
 
             if (_hitRecoil > 0f) _hitRecoil = Mathf.MoveToward(_hitRecoil, 0f, dt * 6f);
+            if (_evadeTimer > 0f) _evadeTimer = MathF.Max(0f, _evadeTimer - dt);
             if (_attackCooldown > 0f) _attackCooldown -= dt;
             if (_meleeLock > 0f) _meleeLock -= dt;
             _age += dt;
@@ -815,16 +830,25 @@ namespace GodotKit
                 }
                 else
                 {
-                    // in reach (or under a quarry it cannot get to: it keeps asking, the quarry may come down), it stands
-                    // its ground, making room for the others round it
-                    if (waiting) Chase(target, target, dt, out _);
-                    Vector3 elbows = Elbows();
-                    float shove = elbows.LengthSquared() > 0.04f ? effSpeed * 0.6f : 0f;
-                    vel.X = elbows.X * shove;
-                    vel.Z = elbows.Z * shove;
+                    // in reach (or under a quarry it cannot get to): circle the quarry while waiting for a melee slot or cooldown
+                    if (waiting)
+                    {
+                        Chase(target, target, dt, out _);
+                        Vector3 elbows = Elbows();
+                        float shove = elbows.LengthSquared() > 0.04f ? effSpeed * 0.6f : 0f;
+                        vel.X = elbows.X * shove;
+                        vel.Z = elbows.Z * shove;
+                    }
+                    else
+                    {
+                        Vector3 orbit = CircleQuarry(toward, dist, effSpeed);
+                        vel.X = orbit.X;
+                        vel.Z = orbit.Z;
+                    }
                     FaceDirection(toward, dt * 10f);
                 }
-                if (_attackCooldown <= 0f && MeleeDamage > 0f && dist < reach && MathF.Abs(toTarget.Y) < 1.5f && (-Basis.Z).Dot(toward) >= 0.57f)
+                if (_attackCooldown <= 0f && MeleeDamage > 0f && dist < reach && MathF.Abs(toTarget.Y) < 1.5f && (-Basis.Z).Dot(toward) >= 0.57f
+                    && (CanBeginMelee == null || CanBeginMelee(this)))
                     BeginMelee(dist);
                 else if (_attackCooldown <= 0f && VolleyCount > 0 && dist > 3f && dist < 26f
                     && Sees(GlobalPosition + Vector3.Up * 1.6f * ModelScale, target + Vector3.Up * 1.2f, dt))
@@ -853,7 +877,7 @@ namespace GodotKit
             float bob = !IsFlying && VisualFactory == null && horizSpeed > 0.25f ? MathF.Abs(MathF.Sin(_gaitPhase)) * 0.08f : 0f;
             float sway = !IsFlying && VisualFactory == null && horizSpeed > 0.25f ? MathF.Sin(_gaitPhase) * 0.06f : 0f;
             _visualRoot.Position = new Vector3(0f, bob, 0f);
-            _visualRoot.Rotation = FlinchTilt(0.26f) + LeapTilt() + new Vector3(0f, 0f, sway);
+            _visualRoot.Rotation = (VisualFactory != null ? Vector3.Zero : FlinchTilt(0.22f)) + LeapTilt() + new Vector3(0f, 0f, sway);
             _visualRoot.Scale = Handedness.Mirror * LeapSquash();
         }
 
@@ -876,7 +900,7 @@ namespace GodotKit
         {
             float rate = MathF.Max(0.1f, ClipPace);
             _attackCooldown = MeleeCooldown;
-            _strikeTimer = 0.6f / rate;
+            _strikeTimer = StrikeDuration = 0.6f / rate;
             _strikesLeft = Math.Max(0, Strikes - 1);
             _meleeLock = 38f / 30f / rate + 0.05f + _strikesLeft * StrikeGap;
             _meleeAdvance = Math.Min(0.36f, Math.Max(0f, dist - 0.95f));
@@ -901,7 +925,7 @@ namespace GodotKit
             if (_strikeTimer < 0f && _strikesLeft > 0)
             {
                 _strikesLeft--;
-                _strikeTimer = StrikeGap;
+                _strikeTimer = StrikeDuration = StrikeGap;
                 _meleeAdvance = Math.Min(0.25f, Math.Max(0f, dist - 0.95f));
                 SwingCount++;
                 OnMeleeBegin?.Invoke(this);
@@ -1137,7 +1161,7 @@ namespace GodotKit
             // wedged: less than a quarter of the way it should have gone
             bool wedged = false;
             _stallTime += dt;
-            if (_stallTime >= 0.8f)
+            if (_stallTime >= 0.45f)
             {
                 var gone = new Vector2(GlobalPosition.X - _stallAt.X, GlobalPosition.Z - _stallAt.Z);
                 wedged = gone.Length() < speed * _stallTime * 0.25f;
@@ -1273,6 +1297,16 @@ namespace GodotKit
             Vector3 muzzle = GlobalPosition + Vector3.Up * 1.42f;
             float seenFor = GunSeenFor?.Invoke() ?? (CheckLineOfSight == null || CheckLineOfSight(muzzle, target + Vector3.Up * 1.15f) ? 1f : -1f);
             bool sees = seenFor >= 0f;
+            if (sees)
+            {
+                _lastSeenPos = target;
+                _hasLastSeen = true;
+                _lostSightTimer = 0f;
+            }
+            else
+            {
+                _lostSightTimer += dt;
+            }
 
             // Tactics: closer without a sight or too far, back when too close; plant feet when winding up / firing
             if (_gunState == 1 || _gunState == 2)
@@ -1282,8 +1316,9 @@ namespace GodotKit
             }
             else if (!sees || dist > GunFarDist)
             {
-                // to where it can see the quarry again, ahead of where it is going
-                Vector3 moveDir = Chase(Lead(target, dist, speed * 1.25f), target, dt, out _);
+                // flank toward last known position briefly before resuming full pursuit
+                Vector3 goal = !sees && _hasLastSeen && _lostSightTimer < 2.2f ? _lastSeenPos : Lead(target, dist, speed * 1.25f);
+                Vector3 moveDir = Chase(goal, target, dt, out _);
                 moveDir = Crowd(moveDir, target, dist, goRound: false);
                 vel.X = moveDir.X * speed * 1.25f;
                 vel.Z = moveDir.Z * speed * 1.25f;
@@ -1308,13 +1343,14 @@ namespace GodotKit
                     }
                     break;
                 case 1: // Aiming windup
-                    if (!sees)
+                    if (!sees && _lostSightTimer > 0.35f)
                     {
                         _gunState = 0;
-                        _gunTimer = 0.4f;
+                        _gunTimer = 0.35f;
                         ReleaseFireTurn?.Invoke(this);
                         break;
                     }
+                    if (!sees) break; // hold angle briefly if target just ducked behind cover
                     _gunTimer -= dt;
                     if (_gunTimer <= 0f)
                     {
@@ -1354,6 +1390,7 @@ namespace GodotKit
 
         private void FireRanged(Vector3 origin, Vector3 targetPos)
         {
+            _pose?.KickRecoil();
             if (OnRangedShot != null)
             {
                 OnRangedShot.Invoke(this, origin, targetPos, GunDamage);
@@ -1368,6 +1405,7 @@ namespace GodotKit
             {
                 _bossEnraged = true;
                 MoveSpeed *= 1.35f;
+                OnBossEnrage?.Invoke(this);
             }
             float rate = _bossEnraged ? 1.45f : 1f;
             _bossRingCd -= dt * rate;
@@ -1377,15 +1415,24 @@ namespace GodotKit
             if (_bossRingTelegraph >= 0f)
             {
                 _bossRingTelegraph -= dt;
+                float k = 1f - Math.Clamp(_bossRingTelegraph / 1.1f, 0f, 1f);
+                float pulse = 0.72f + 0.28f * MathF.Sin(k * Mathf.Pi * 9f);
                 if (_ringTelegraph != null)
                 {
-                    float k = 1f - Math.Clamp(_bossRingTelegraph / 1.1f, 0f, 1f);
-                    float rad = 1.5f + k * 12.5f;
-                    _ringTelegraph.Scale = new Vector3(rad, 0.8f, rad);
+                    float rad = Mathf.Lerp(1.2f, MathF.Max(2f, RingRadius), k * k);
+                    _ringTelegraph.Scale = new Vector3(rad, 0.35f + 0.25f * pulse, rad);
                 }
+                if (_ringTelegraphOuter != null)
+                {
+                    float outer = MathF.Max(2f, RingRadius);
+                    _ringTelegraphOuter.Scale = new Vector3(outer, 0.28f + 0.22f * pulse, outer);
+                }
+                if (_ringMat != null)
+                    _ringMat.EmissionEnergyMultiplier = 2.2f + 2.4f * k * pulse;
                 if (_bossRingTelegraph < 0f)
                 {
                     if (_ringTelegraph != null) { _ringTelegraph.QueueFree(); _ringTelegraph = null; }
+                    if (_ringTelegraphOuter != null) { _ringTelegraphOuter.QueueFree(); _ringTelegraphOuter = null; }
                     OnBossRingWave?.Invoke(this, GlobalPosition, RingRadius);
                 }
                 return;
@@ -1395,22 +1442,46 @@ namespace GodotKit
             {
                 _bossRingCd = 8f + (float)GD.Randf() * 3f;
                 _bossRingTelegraph = 1.1f;
+                OnBossRingStart?.Invoke(this, GlobalPosition);
                 _clips?.Play("attacco", 1.2f);
+                _ringTorus ??= new TorusMesh { InnerRadius = 0.90f, OuterRadius = 1.0f };
+                _ringMat ??= new StandardMaterial3D
+                {
+                    AlbedoColor = new Color(1f, 0.34f, 0.08f, 0.72f),
+                    EmissionEnabled = true,
+                    Emission = new Color(1f, 0.30f, 0.06f),
+                    EmissionEnergyMultiplier = 2.8f,
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+                };
+                _ringOuterMat ??= new StandardMaterial3D
+                {
+                    AlbedoColor = new Color(1f, 0.72f, 0.20f, 0.55f),
+                    EmissionEnabled = true,
+                    Emission = new Color(1f, 0.55f, 0.10f),
+                    EmissionEnergyMultiplier = 2.0f,
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+                };
                 _ringTelegraph = new MeshInstance3D
                 {
                     Name = "BossRingTelegraph",
-                    Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 0.05f },
-                    MaterialOverride = _ringMat ??= new StandardMaterial3D
-                    {
-                        AlbedoColor = new Color(1f, 0.28f, 0.08f, 0.65f),
-                        EmissionEnabled = true,
-                        Emission = new Color(1f, 0.25f, 0.05f),
-                        EmissionEnergyMultiplier = 2.4f,
-                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-                    },
-                    Position = new Vector3(0f, 0.06f, 0f)
+                    Mesh = _ringTorus,
+                    MaterialOverride = _ringMat,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Position = new Vector3(0f, 0.08f, 0f)
+                };
+                _ringTelegraphOuter = new MeshInstance3D
+                {
+                    Name = "BossRingTelegraphOuter",
+                    Mesh = _ringTorus,
+                    MaterialOverride = _ringOuterMat,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Position = new Vector3(0f, 0.06f, 0f),
+                    Scale = new Vector3(MathF.Max(2f, RingRadius), 0.3f, MathF.Max(2f, RingRadius))
                 };
                 AddChild(_ringTelegraph);
+                AddChild(_ringTelegraphOuter);
                 return;
             }
 

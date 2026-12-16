@@ -60,6 +60,32 @@ namespace DesertPrototype
             return null;
         }
 
+        private static readonly Dictionary<string, Texture2D> RoughnessCache = new(StringComparer.Ordinal);
+
+        /// <summary>Unity packs Smoothness in mask.a; Godot wants Roughness = 1 - mask.a. Inverted once per mask texture.</summary>
+        private static Texture2D RoughnessFromMask(Texture2D mask)
+        {
+            string key = mask?.ResourcePath ?? "";
+            if (string.IsNullOrEmpty(key)) return null;
+            if (RoughnessCache.TryGetValue(key, out Texture2D cached)) return cached;
+            Image src = mask.GetImage();
+            if (src == null) return null;
+            if (src.IsCompressed()) src.Decompress();
+            int w = src.GetWidth(), h = src.GetHeight();
+            if (w <= 0 || h <= 0) return null;
+            Image dst = Image.CreateEmpty(w, h, false, Image.Format.L8);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float r = 1f - src.GetPixel(x, y).A;
+                    dst.SetPixel(x, y, new Color(r, r, r, 1f));
+                }
+            dst.GenerateMipmaps();
+            Texture2D tex = ImageTexture.CreateFromImage(dst);
+            RoughnessCache[key] = tex;
+            return tex;
+        }
+
         /// <summary>Textured material from stem_{base,normal,mask}; null (keep the FBX one) without the base texture.</summary>
         private static StandardMaterial3D Pbr(string stem, Color tint, float roughness, bool metalMask = true, bool occlusion = false, string albedoStem = null)
         {
@@ -74,6 +100,13 @@ namespace DesertPrototype
                 m.Metallic = 1f;
                 m.MetallicTexture = mask;
                 m.MetallicTextureChannel = BaseMaterial3D.TextureChannel.Red;
+                Texture2D roughTex = RoughnessFromMask(mask);
+                if (roughTex != null)
+                {
+                    m.Roughness = 1f;
+                    m.RoughnessTexture = roughTex;
+                    m.RoughnessTextureChannel = BaseMaterial3D.TextureChannel.Red;
+                }
                 if (occlusion)
                 {
                     m.AOEnabled = true;

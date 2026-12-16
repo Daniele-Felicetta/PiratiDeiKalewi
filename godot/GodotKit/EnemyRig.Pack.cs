@@ -19,11 +19,22 @@ namespace GodotKit
         public override void _ExitTree() => Living.Remove(this);
 
         // which side it comes round from (+1/-1) and how wide (degrees): set once from its phase, so a pack spreads out
-        private float _flank, _flankDegrees;
-        private Vector3 _quarryWas, _quarryVelocity;
-        private bool _quarryKnown;
+        private float _flank, _flankDegrees, _evadeTimer;
+        private Vector3 _quarryWas, _quarryVelocity, _lastSeenPos;
+        private bool _quarryKnown, _hasLastSeen;
+        private float _lostSightTimer;
         private bool _unreachable;
         private Vector3 _pathEnd;
+
+        /// <summary>Triggers a brief lateral evade burst when hit by gunfire.</summary>
+        private void OnHitEvade()
+        {
+            if (_evadeTimer > 0.1f) return;
+            _evadeTimer = Behavior == EnemyBehaviorKind.Gunman ? 0.65f : 0.45f;
+            _strafeSide = -_strafeSide;
+            _flank = -_flank;
+            _strafeTimer = 1.1f + (float)GD.Randf() * 1.1f;
+        }
 
         private void SetUpPack()
         {
@@ -110,9 +121,29 @@ namespace GodotKit
         /// as it arrives, so a pack fans out round its quarry.</summary>
         private Vector3 Flank(Vector3 dir, float dist, bool open)
         {
-            if (!open || dist < AttackRange + 0.6f || dist > 11f) return dir;
+            if (!open) return dir;
+            // brief lateral weave when taking fire at mid-range
+            if (_evadeTimer > 0f && dist > 3.2f && dist < 24f)
+                return dir.Rotated(Vector3.Up, Mathf.DegToRad(_flank * 38f));
+            if (dist < AttackRange + 0.6f || dist > 11f) return dir;
             float k = Mathf.SmoothStep(AttackRange + 0.6f, 4.5f, dist) * (1f - Mathf.SmoothStep(8f, 11f, dist));
             return dir.Rotated(Vector3.Up, Mathf.DegToRad(_flank * _flankDegrees * k));
+        }
+
+        /// <summary>Circling motion while waiting for a melee slot or attack cooldown so packs surround instead of freezing.</summary>
+        private Vector3 CircleQuarry(Vector3 toward, float dist, float speed)
+        {
+            var tangent = new Vector3(-toward.Z, 0f, toward.X) * _flank;
+            if (IsOnFloor() && Blocked(tangent, 0.35f))
+            {
+                _flank = -_flank;
+                tangent = -tangent;
+            }
+            float wantDist = AttackRange * 0.95f;
+            float radial = Math.Clamp((dist - wantDist) * 0.8f, -0.55f, 0.55f);
+            Vector3 way = tangent * 0.72f + toward * radial + Elbows() * 0.65f;
+            way.Y = 0f;
+            return way.LengthSquared() > 1e-4f ? way.Normalized() * (speed * 0.72f) : Vector3.Zero;
         }
 
         // ------------------------------------------------------------------ the gunman's feet
@@ -138,7 +169,8 @@ namespace GodotKit
             }
             float middle = (GunNearDist + GunFarDist) * 0.5f;
             float radial = Math.Clamp((dist - middle) / 8f, -1f, 1f) * 0.45f;
-            Vector3 way = side * 0.65f + dir * radial;
+            float burst = _evadeTimer > 0f ? 1.45f : 1f;
+            Vector3 way = side * (0.68f * burst) + dir * radial;
             return way * speed;
         }
 

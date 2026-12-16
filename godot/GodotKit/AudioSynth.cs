@@ -17,6 +17,8 @@ namespace GodotKit
         private const float TwoPi = MathF.PI * 2f;
 
         private AudioStreamPlayer _player;
+        private readonly List<AudioStreamPlayer> _uiPool = new();
+        private int _uiCursor = 0;
         private AudioStreamPlayer _windPlayer;
         private AudioStreamWav _shotWav;
         private AudioStreamWav _hitWav;
@@ -169,12 +171,28 @@ namespace GodotKit
 
         public void PlayUi(AudioStreamWav clip, float volumeDb = -6f, float pitch = 1f, string bus = "Master")
         {
-            if (_player == null || clip == null) return;
-            _player.Bus = bus;
-            _player.Stream = clip;
-            _player.VolumeDb = volumeDb;
-            _player.PitchScale = Math.Clamp(pitch, 0.25f, 3f);
-            _player.Play();
+            if (clip == null || !IsInsideTree()) return;
+            if (_uiPool.Count == 0)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    var p = new AudioStreamPlayer { Name = $"UiPool_{i}", ProcessMode = ProcessModeEnum.Always };
+                    AddChild(p);
+                    _uiPool.Add(p);
+                }
+            }
+            AudioStreamPlayer chosen = null;
+            for (int i = 0; i < _uiPool.Count; i++)
+            {
+                int idx = (_uiCursor + i) % _uiPool.Count;
+                if (!_uiPool[idx].Playing) { chosen = _uiPool[idx]; _uiCursor = (idx + 1) % _uiPool.Count; break; }
+            }
+            chosen ??= _uiPool[_uiCursor++ % _uiPool.Count];
+            chosen.Bus = bus;
+            chosen.Stream = clip;
+            chosen.VolumeDb = volumeDb;
+            chosen.PitchScale = Math.Clamp(pitch, 0.25f, 3f);
+            chosen.Play();
         }
 
         public void PlayAt(
@@ -1408,149 +1426,7 @@ namespace GodotKit
             return ToWav(s, rate);
         }
 
-        public static AudioStreamWav BuildMusicDrumsLoopWav()
-        {
-            const int R = 22050;
-            const float beat = 0.75f, loopSec = 12f; // 4 bars @ 80 bpm
-            var r = new Random(73);
-            int N = (int)(loopSec * R);
-            var d = new float[N + R];
-            for (int bar = 0; bar < 4; bar++)
-            {
-                float b0 = bar * 4 * beat;
-                Thump(d, b0, 78f, 50f, 0.08f, 0.22f, 1.0f, R);
-                Burst(d, b0, 420f, 0.8f, 0.03f, 0.5f, r, R);
-                Thump(d, b0 + 2 * beat, 78f, 50f, 0.08f, 0.22f, 0.82f, R);
-                Thump(d, b0 + beat, 170f, 120f, 0.03f, 0.09f, 0.45f, R);
-                Burst(d, b0 + beat, 1600f, 1.0f, 0.035f, 0.55f, r, R);
-                if (bar < 3)
-                {
-                    Thump(d, b0 + 3 * beat, 170f, 120f, 0.03f, 0.09f, 0.5f, R);
-                    Burst(d, b0 + 3 * beat, 1600f, 1.0f, 0.035f, 0.6f, r, R);
-                }
-                else
-                {
-                    float[] tf = { 176f, 152f, 130f, 112f };
-                    for (int k = 0; k < 4; k++)
-                        Thump(d, b0 + 3 * beat + k * beat * 0.25f, tf[k], tf[k] * 0.7f, 0.03f, 0.13f, 0.45f + 0.08f * k, R);
-                }
-                for (int e = 0; e < 8; e++)
-                    Burst(d, b0 + e * beat * 0.5f, 6800f, 1.6f, 0.01f, e % 2 == 0 ? 0.25f : 0.15f, r, R);
-            }
-            var s = new float[N];
-            for (int i = 0; i < N; i++) s[i] = d[i] + (i + N < d.Length ? d[i + N] : 0f);
-            Normalize(s, 0.82f);
-            return ToWav(s, R, loop: true);
-        }
-
-        public static AudioStreamWav BuildMusicBassLoopWav()
-        {
-            const int R = 22050;
-            const float beat = 0.75f, loopSec = 12f;
-            int N = (int)(loopSec * R);
-            var s = new float[N];
-            int[] roots = { 38, 38, 39, 34, 38, 38, 41, 33 };
-            for (int bar = 0; bar < 4; bar++)
-            {
-                for (int e = 0; e < 8; e++)
-                {
-                    int midi = roots[bar * 2 + (e >= 4 ? 1 : 0)];
-                    double f = 440.0 * Math.Pow(2.0, (midi - 69) / 12.0);
-                    float at = (bar * 8 + e) * beat * 0.5f;
-                    int i0 = (int)(at * R), len = (int)(0.28f * R);
-                    float gain = e == 0 ? 0.8f : e % 2 == 0 ? 0.65f : 0.48f;
-                    for (int k = 0; k < len; k++)
-                    {
-                        float t = (float)k / R;
-                        float env = Math.Clamp(t / 0.008f, 0f, 1f) * MathF.Exp(-t * 6.5f);
-                        float v = (float)(Math.Sin(TwoPi * f * t) + 0.45 * Math.Sin(2 * TwoPi * f * t) + 0.2 * Math.Sin(3 * TwoPi * f * t));
-                        s[(i0 + k) % N] += v * env * gain * 0.35f;
-                    }
-                }
-            }
-            Normalize(s, 0.75f);
-            return ToWav(s, R, loop: true);
-        }
-
-        public static AudioStreamWav BuildMusicTensionLoopWav()
-        {
-            const int R = 22050;
-            const float loopSec = 12f;
-            int N = (int)(loopSec * R);
-            var s = new float[N];
-            double[] notes = { 293.66, 440.0, 587.33, 622.25 };
-            double[] amps = { 0.28, 0.20, 0.24, 0.18 };
-            for (int i = 0; i < N; i++)
-            {
-                double t = (double)i / R;
-                double v = 0;
-                double swell = 0.65 + 0.35 * Math.Sin(TwoPi * t / 6.0);
-                for (int n = 0; n < notes.Length; n++)
-                {
-                    double f = Math.Round(notes[n] * loopSec) / loopSec;
-                    double th = TwoPi * f * t;
-                    v += (Math.Sin(th) + 0.4 * Math.Sin(2 * th) + 0.18 * Math.Sin(3 * th)) * amps[n];
-                }
-                s[i] = (float)(v * swell);
-            }
-            Normalize(s, 0.7f);
-            return ToWav(s, R, loop: true);
-        }
-
-        public static AudioStreamWav BuildMusicClearedStingWav()
-        {
-            const int R = 22050;
-            var s = Buf(3.5f, R);
-            double[] notes = { 73.42, 146.83, 220.0, 293.66, 174.61, 185.0 };
-            for (int i = 0; i < s.Length; i++)
-            {
-                double t = (double)i / R;
-                double x = Math.Clamp((t - 1.0) / 0.12, 0.0, 1.0);
-                double env = Math.Clamp(t / 0.15, 0.0, 1.0) * Math.Clamp((3.2 - t) / 1.2, 0.0, 1.0);
-                double v = 0;
-                for (int n = 0; n < notes.Length; n++)
-                {
-                    double gate = n == 4 ? 1.0 - x : n == 5 ? x : 1.0;
-                    double th = TwoPi * notes[n] * t;
-                    v += (Math.Sin(th) + 0.45 * Math.Sin(2 * th) + 0.2 * Math.Sin(3 * th)) * gate * 0.25;
-                }
-                s[i] = (float)(v * env);
-            }
-            Chime(s, 1.0f, 587.33f, 0.8f, new[] { 1f, 2f, 3.01f }, new[] { 1f, 0.4f, 0.2f }, 0.45f, R);
-            Normalize(s, 0.72f);
-            return ToWav(s, R);
-        }
-
-        public static AudioStreamWav BuildMenuWaltzLoopWav()
-        {
-            const int R = 22050;
-            float beat = 60f / 84f;
-            const int bars = 8;
-            int N = (int)Math.Round(bars * 3 * beat * R);
-            var s = new float[N];
-            int[] bass = { 45, 45, 50, 40, 45, 41, 50, 40 };
-            int[][] chords =
-            {
-                new[] { 57, 60, 64 }, new[] { 57, 60, 64 }, new[] { 57, 62, 65 }, new[] { 56, 59, 62 },
-                new[] { 57, 60, 64 }, new[] { 53, 57, 60 }, new[] { 57, 62, 65 }, new[] { 56, 59, 64 }
-            };
-            int[] mel = { 76, 72, 69, 74, 77, 76, 74, 71 };
-            for (int b = 0; b < bars; b++)
-            {
-                float t0 = b * 3 * beat;
-                AddPianoNote(s, R, N, t0, bass[b], 1.1f * beat, 0.45f);
-                foreach (int ch in chords[b])
-                {
-                    AddPianoNote(s, R, N, t0 + beat, ch, 0.7f * beat, 0.15f);
-                    AddPianoNote(s, R, N, t0 + 2 * beat, ch, 0.7f * beat, 0.12f);
-                }
-                AddPianoNote(s, R, N, t0, mel[b], 2.2f * beat, 0.38f);
-            }
-            Normalize(s, 0.65f);
-            return ToWav(s, R, loop: true);
-        }
-
-        private static void AddPianoNote(float[] buf, int rate, int loopLen, float at, int midi, float dur, float gain)
+        private static void AddMenuVoice(float[] buf, int rate, int loopLen, float at, int midi, float dur, float gain, bool reed)
         {
             float f = 440f * MathF.Pow(2f, (midi - 69) / 12f);
             int i0 = (int)Math.Round(at * rate);
@@ -1558,11 +1434,66 @@ namespace GodotKit
             for (int k = 0; k < n; k++)
             {
                 float t = (float)k / rate;
-                float env = Math.Clamp(t / 0.005f, 0f, 1f) * MathF.Exp(-t * 2.2f) * (t > dur ? MathF.Exp(-(t - dur) / 0.08f) : 1f);
+                float env = reed
+                    ? Math.Clamp(t / 0.025f, 0f, 1f) * (t > dur ? MathF.Exp(-(t - dur) / 0.11f) : 1f - 0.12f * (t / MathF.Max(0.1f, dur)))
+                    : Math.Clamp(t / 0.005f, 0f, 1f) * MathF.Exp(-t * 2.1f) * (t > dur ? MathF.Exp(-(t - dur) / 0.08f) : 1f);
                 float w = TwoPi * f * t;
-                float v = MathF.Sin(w) + 0.45f * MathF.Sin(2f * w) * MathF.Exp(-t * 3f) + 0.22f * MathF.Sin(3f * w) * MathF.Exp(-t * 5f);
+                float v = reed
+                    ? 0.72f * MathF.Sin(w) + 0.35f * MathF.Sin(2f * w) + 0.22f * MathF.Sin(3f * w) + 0.10f * MathF.Sin(4f * w)
+                    : MathF.Sin(w) + 0.45f * MathF.Sin(2f * w) * MathF.Exp(-t * 3f) + 0.22f * MathF.Sin(3f * w) * MathF.Exp(-t * 5f);
                 buf[(i0 + k) % loopLen] += v * env * gain;
             }
+        }
+
+        public static AudioStreamWav BuildMagicElementWav(string id)
+        {
+            const int R = 22050;
+            float len = id == "magia_gesto" ? 0.24f : 0.48f;
+            int N = (int)(len * R);
+            var s = new float[N];
+            var rng = new Random(id.GetHashCode());
+            float f0 = id switch
+            {
+                "magia_fuoco" => 140f, "magia_fulmine" => 1150f, "magia_gelo" => 880f,
+                "magia_sangue" => 190f, "magia_essenza" => 440f, _ => 620f
+            };
+            float f1 = id switch
+            {
+                "magia_fuoco" => 65f, "magia_fulmine" => 260f, "magia_gelo" => 1480f,
+                "magia_sangue" => 95f, "magia_essenza" => 660f, _ => 840f
+            };
+            float noiseMix = id switch { "magia_fuoco" => 0.75f, "magia_fulmine" => 0.55f, "magia_gelo" => 0.30f, _ => 0.20f };
+            double ph = 0;
+            for (int i = 0; i < N; i++)
+            {
+                float u = (float)i / N;
+                float f = f0 + (f1 - f0) * u;
+                ph += TwoPi * f / R;
+                float env = Math.Clamp(u / 0.06f, 0f, 1f) * MathF.Exp(-u * 3.8f);
+                float tone = MathF.Sin((float)ph) + 0.35f * MathF.Sin((float)ph * 2.02f);
+                float n = (float)(rng.NextDouble() * 2.0 - 1.0);
+                s[i] = (tone * (1f - noiseMix) + n * noiseMix) * env;
+            }
+            Normalize(s, 0.72f);
+            return ToWav(s, R);
+        }
+
+        public static AudioStreamWav BuildPickupChimeWav(string id)
+        {
+            const int R = 22050;
+            int N = (int)(0.34f * R);
+            var s = new float[N];
+            int[] notes = id switch
+            {
+                "pickup_med" => new[] { 69, 73, 76 },
+                "powerup" => new[] { 62, 69, 74, 81 },
+                "pickup_essence" => new[] { 74, 79 },
+                _ => new[] { 72, 76, 79 }
+            };
+            for (int k = 0; k < notes.Length; k++)
+                AddMenuVoice(s, R, N, k * 0.055f, notes[k], 0.14f, 0.32f, reed: false);
+            Normalize(s, 0.68f);
+            return ToWav(s, R);
         }
     }
 }

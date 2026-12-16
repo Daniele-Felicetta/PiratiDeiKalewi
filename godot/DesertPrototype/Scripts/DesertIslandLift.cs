@@ -112,20 +112,21 @@ namespace DesertPrototype
 
         private void BuildGeometry()
         {
-            var steelMat = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.21f, 0.23f), Metallic = 0.68f, Roughness = 0.44f };
-            var steelLightMat = new StandardMaterial3D { AlbedoColor = new Color(0.34f, 0.35f, 0.37f), Metallic = 0.62f, Roughness = 0.42f };
-            var deckMat = new StandardMaterial3D { AlbedoColor = new Color(0.15f, 0.15f, 0.16f), Metallic = 0.35f, Roughness = 0.65f };
-            var hazardMat = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.65f, 0.10f), Roughness = 0.55f };
-            var paintMat = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.82f, 0.72f), Roughness = 0.80f };
-            var asphaltMat = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.12f, 0.13f), Roughness = 0.90f };
+            // weathered iron, old planks and desert stone (matching PE's 3 Dec overhaul and the pirate ship aesthetic)
+            var steelMat = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.22f, 0.18f), Metallic = 0.52f, Roughness = 0.68f };
+            var steelLightMat = new StandardMaterial3D { AlbedoColor = new Color(0.38f, 0.30f, 0.24f), Metallic = 0.46f, Roughness = 0.64f };
+            var deckMat = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.25f, 0.16f), Metallic = 0.08f, Roughness = 0.84f };
+            var hazardMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.38f, 0.20f), Roughness = 0.78f };
+            var paintMat = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.70f, 0.58f), Roughness = 0.84f };
+            var asphaltMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.35f, 0.27f), Roughness = 0.92f };
             var redEmitMat = new StandardMaterial3D
             {
-                AlbedoColor = new Color(1f, 0.22f, 0.10f),
+                AlbedoColor = new Color(0.72f, 0.24f, 0.14f),
                 EmissionEnabled = true,
-                Emission = new Color(1f, 0.20f, 0.08f),
-                EmissionEnergyMultiplier = 1.6f
+                Emission = new Color(0.85f, 0.34f, 0.12f),
+                EmissionEnergyMultiplier = 0.9f
             };
-            var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.44f, 0.39f, 0.32f), Roughness = 0.88f };
+            var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.40f, 0.32f), Roughness = 0.88f };
 
             float top = DesertIsland.FloorY + DesertIsland.DeckY;
             float xc = DesertLift.PlatformX0 + DesertLift.Length * 0.5f;

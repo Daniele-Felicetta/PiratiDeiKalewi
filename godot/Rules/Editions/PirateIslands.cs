@@ -14,9 +14,9 @@ namespace PryingEyes
         public static readonly string[] Names = { "Isola delle Palme", "Isola del Corallo", "Isola dei Funghi" };
         public static readonly string[] Blurbs =
         {
-            "Palme, erba e fiori che di notte fanno luce. Vele chiare.",
-            "Alberi di corallo rosso cresciuti sulla roccia. Vele rosse.",
-            "Funghi alti tre volte un uomo, che brillano al buio. Vele nere."
+            "Palme, erba e fiori che di notte fanno luce. Vele chiare.\nVento in Poppa: traino +18%, stamina +20%, rampino +15%.",
+            "Alberi di corallo rosso cresciuti sulla roccia. Vele rosse.\nScafo di Corallo: scudo +25, ricarica scudo rapida, mischia +12%.",
+            "Funghi alti tre volte un uomo, che brillano al buio. Vele nere.\nSpore Notturne: polvere +20%, durata cariche +25%."
         };
 
         /// <summary>Which island the character sails: the first one when the file says nothing it knows.</summary>

@@ -74,7 +74,27 @@ void fragment() {
 }";
 
         /// <summary>How fast the air rises at a point (m/s): what lifts a wingsuit in a column beside an island.</summary>
-        public float Updraft(Vector3 p) => DesertSkyIslands.Lift(_thermals, p.X, p.Y, p.Z);
+        public float Updraft(Vector3 p)
+        {
+            float lift = DesertSkyIslands.Lift(_thermals, p.X, p.Y, p.Z);
+            // dynamic warm-air wake behind sailing pirate sky-ships so wingsuits can climb aboard
+            for (int i = 0; i < _ships.Count; i++)
+            {
+                SkyShip ship = _ships[i];
+                if (!IsInstanceValid(ship)) continue;
+                Vector3 wake = ship.GlobalPosition - new Vector3(DesertSkyShips.AheadX(ship.Yaw), 0f, DesertSkyShips.AheadZ(ship.Yaw)) * 28f;
+                float top = ship.Deck + 26f;
+                if (p.Y > top) continue;
+                float dx = p.X - wake.X, dz = p.Z - wake.Z;
+                float r2 = dx * dx + dz * dz;
+                const float radius = 16f;
+                if (r2 >= radius * radius) continue;
+                float core = 1f - MathF.Sqrt(r2) / radius;
+                float taper = Math.Clamp((top - p.Y) / 14f, 0f, 1f);
+                lift = MathF.Max(lift, 11f * core * taper);
+            }
+            return lift;
+        }
 
         /// <summary>How far from the eye a line is taken hold of: its end hangs out over the coast, beyond the reach of a rope.</summary>
         public const float LineReach = 5f;

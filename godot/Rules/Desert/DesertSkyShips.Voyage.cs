@@ -8,21 +8,21 @@ namespace PryingEyes.Deserto
     // A heading is a yaw as Godot turns a node: the bow looks along (-sin yaw, -cos yaw).
     public static partial class DesertSkyShips
     {
-        /// <summary>A ship comes into being this far from the nearest captain (beyond what the haze lets one see), and goes
+        /// <summary>A ship starts this far from the captain it sails towards, and goes
         /// once it is farther than <see cref="GoneFar"/> from all of them.</summary>
-        public const float SpawnFar = 900f, GoneFar = 1300f;
+        public const float SpawnFar = 580f, SpawnClear = 260f, GoneFar = 920f;
         /// <summary>No more than this many at once; the first comes this long into a run, the next ones every so often.</summary>
-        public const int MostAtOnce = 2;
-        public const float FirstAfter = 50f, EveryMin = 75f, EveryMax = 150f;
+        public const int MostAtOnce = 4;
+        public const float FirstAfter = 22f, EveryMin = 35f, EveryMax = 65f;
         /// <summary>How far beside the captain a course passes (m).</summary>
-        public const float PassMin = 30f, PassMax = 140f;
+        public const float PassMin = 18f, PassMax = 60f;
         /// <summary>The least room between two ships, and between a ship and the player's island (m, on the flat).</summary>
-        public const float Apart = 240f, FromIsland = 320f;
+        public const float Apart = 105f, FromIsland = 155f;
         /// <summary>How fast a ship turns (degrees a second): a slow beast.</summary>
         public const float TurnRate = 5f;
         /// <summary>A captain within ChaseFrom of a ship (on the flat) is hunted for ChaseFor seconds; then the ship goes back
         /// to its course and hunts no one for ChaseRest seconds.</summary>
-        public const float ChaseFrom = 240f, ChaseFor = 40f, ChaseRest = 60f;
+        public const float ChaseFrom = 260f, ChaseFor = 50f, ChaseRest = 45f;
         /// <summary>The air kept under the hull's belly (m), and how fast the ship rises or sinks to keep it (m/s): the haulers
         /// pay out or take in their ropes.</summary>
         public const float Clear = 12f, Climb = 1.6f, Sink = 0.8f;
@@ -61,6 +61,18 @@ namespace PryingEyes.Deserto
             float rx = px - sx, rz = pz - sz, along = Math.Max(0f, rx * hx + rz * hz);
             float cx = sx + hx * along - px, cz = sz + hz * along - pz;
             return (float)Math.Sqrt(cx * cx + cz * cz);
+        }
+
+        /// <summary>Keep a course outside a circular clearance, turning to the nearer tangent if it would cross.</summary>
+        public static float Skirt(float x, float z, float yaw, float cx, float cz, float clearance)
+        {
+            if (Passes(x, z, yaw, cx, cz) >= clearance) return yaw;
+            float dx = cx - x, dz = cz - z;
+            float distance = (float)Math.Sqrt(dx * dx + dz * dz);
+            float toward = Yaw(dx, dz);
+            if (distance <= clearance) return Wrap(toward + (float)Math.PI);
+            float tangent = (float)Math.Asin(clearance / distance);
+            return Wrap(toward + (Wrap(yaw - toward) >= 0f ? tangent : -tangent));
         }
 
         /// <summary>A yaw moved towards another at the ship's pace (radians).</summary>

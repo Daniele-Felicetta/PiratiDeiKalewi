@@ -43,6 +43,9 @@
     <Compile Include="../../godot/Rules/Desert/BikeJump.cs" />
     <Compile Include="../../godot/Rules/Desert/DesertLanding.cs" />
     <Compile Include="../../godot/Rules/Desert/ParkourPace.cs" />
+    <Compile Include="../../godot/Rules/Desert/DesertWind.cs" />
+    <Compile Include="../../godot/Rules/Desert/DesertShipBattle.cs" />
+    <Compile Include="../../godot/Rules/Desert/PirateEvents.cs" />
     <Compile Include="../../godot/Rules/Desert/SwimStroke.cs" />
     <Compile Include="../../godot/Rules/View/ViewField.cs" />
     <Compile Include="../../godot/Rules/View/SplitLook.cs" />

@@ -283,7 +283,7 @@ namespace DesertPrototype
         private string Retheme(string kind, Room room)
         {
             var theme = FloorPlan!.theme;
-            if (kind is not ("Monaco" or "Abate") || theme == PryingEyes.Proc.Theme.Albergo || room.church) return kind;
+            if (kind is not ("Monaco" or "Abate") || theme == PryingEyes.Proc.Theme.Albergo || theme == PryingEyes.Proc.Theme.Guardaroba || room.church) return kind;
             bool heavy = kind == "Abate";
             if (theme == PryingEyes.Proc.Theme.Teatro) return heavy ? "Direttore" : "Maschera";
             return heavy ? "Primario" : "Infermiere";
@@ -319,9 +319,15 @@ namespace DesertPrototype
 
         private int CountAlive(string kind)
         {
+            string? pirateKind = Edition.Pirate ? kind switch
+            {
+                "Statua" => PryingEyes.Combat.Corsairs.Harpooner,
+                "Sentinella" => PryingEyes.Combat.Corsairs.Grenadier,
+                _ => null
+            } : null;
             int n = 0;
             foreach (var e in _wave)
-                if (e.ArchetypeName == kind) n++;
+                if (e.ArchetypeName == kind || (pirateKind != null && e.ArchetypeName == pirateKind)) n++;
             return n;
         }
 
@@ -500,8 +506,17 @@ namespace DesertPrototype
 
             int branchFloor = Rami.Piano(CurrentRun.Branch, floorNumber);
             int seed = unchecked(CurrentRun.Site.seed * 7919 + floorNumber * 131 + CurrentRun.Branch * 17);
-            var plan = PlanGen.Generate(seed, branchFloor);
-            FloorPlan = plan;
+            PryingEyes.Proc.Theme? prevTheme = PlanGen.RamoTheme;
+            try
+            {
+                PlanGen.RamoTheme = (PryingEyes.Proc.Theme)Rami.Tutti[CurrentRun.Branch].tema;
+                FloorPlan = PlanGen.Generate(seed, branchFloor);
+            }
+            finally
+            {
+                PlanGen.RamoTheme = prevTheme;
+            }
+            var plan = FloorPlan;
             // one shell for the whole floor, that of most of its rooms: the stone of the church wing or the theme's own
             int churchRooms = 0;
             foreach (var r in plan.rooms)
@@ -534,6 +549,9 @@ namespace DesertPrototype
                     if (gun.Room == room) clear.Add(BeforePanel(gun.Position, gun.Facing));
                 DesertSiteBuilder.DressRoomProps(_floorRoot, plan, room, 0f, true, clear.ToArray());
                 LightRoom(room);
+                if (room.W >= 4.5f && room.D >= 4.5f)
+                    RoomProbeKit.SpawnRoomProbe(_floorRoot, new Vector3(room.CenterX, room.wallH * 0.5f, room.CenterZ),
+                        new Vector3(room.W, room.wallH, room.D), interior: true, lightPicture: DesertRoomLights.LightPicture);
             }
             foreach (var gun in guns)
             {

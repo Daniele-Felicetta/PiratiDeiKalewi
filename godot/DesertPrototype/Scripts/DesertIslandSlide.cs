@@ -95,13 +95,14 @@ namespace DesertPrototype
 
         private void BuildLeverAndRimBand()
         {
-            var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.44f, 0.39f, 0.32f), Roughness = 0.88f };
-            var darkStoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.32f, 0.28f, 0.24f), Roughness = 0.90f };
-            var ironMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.18f, 0.20f), Metallic = 0.65f, Roughness = 0.45f };
-            var woodMat = new StandardMaterial3D { AlbedoColor = new Color(0.32f, 0.21f, 0.12f), Roughness = 0.82f };
-            var hazardMat = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.65f, 0.10f), Roughness = 0.55f };
-            var asphaltMat = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.12f, 0.13f), Roughness = 0.90f };
-            var redMat = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.20f, 0.10f), EmissionEnabled = true, Emission = new Color(0.95f, 0.2f, 0.1f), EmissionEnergyMultiplier = 1.2f };
+            // weathered wood, rusted iron and desert stone (matching PE's 3 Dec overhaul)
+            var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.40f, 0.32f), Roughness = 0.88f };
+            var darkStoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.34f, 0.29f, 0.24f), Roughness = 0.90f };
+            var ironMat = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.21f, 0.17f), Metallic = 0.52f, Roughness = 0.68f };
+            var woodMat = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.24f, 0.14f), Roughness = 0.84f };
+            var hazardMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.38f, 0.20f), Roughness = 0.78f };
+            var asphaltMat = new StandardMaterial3D { AlbedoColor = new Color(0.40f, 0.33f, 0.25f), Roughness = 0.90f };
+            var redMat = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.22f, 0.14f), Roughness = 0.62f, Metallic = 0.15f };
 
             float top = DesertIsland.FloorY + DesertIsland.DeckY;
             var post = new StaticBody3D { Name = "SlideLeverPost", Position = new Vector3(SlideLeverLocal.X, top, SlideLeverLocal.Z) };

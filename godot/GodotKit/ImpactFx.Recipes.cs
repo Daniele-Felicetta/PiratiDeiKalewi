@@ -198,6 +198,140 @@ namespace GodotKit
             }
         }
 
+        private static ImageTexture s_bloodTex;
+
+        private static ImageTexture BloodTexture()
+        {
+            if (s_bloodTex != null) return s_bloodTex;
+            const int S = 64;
+            Image img = Image.CreateEmpty(S, S, false, Image.Format.Rgba8);
+            var rng = new Random(9012);
+            var blobs = new (float x, float y, float r)[10];
+            blobs[0] = (0.5f, 0.5f, 0.24f);
+            for (int i = 1; i < blobs.Length; i++)
+            {
+                double a = rng.NextDouble() * Math.Tau;
+                float dist = 0.14f + (float)rng.NextDouble() * 0.26f;
+                blobs[i] = (0.5f + MathF.Cos((float)a) * dist, 0.5f + MathF.Sin((float)a) * dist, 0.04f + (float)rng.NextDouble() * 0.10f);
+            }
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + 0.5f) / S, v = (y + 0.5f) / S, a = 0f;
+                    foreach (var b in blobs)
+                    {
+                        float d = MathF.Sqrt((u - b.x) * (u - b.x) + (v - b.y) * (v - b.y)) / b.r;
+                        if (d < 1f) a = MathF.Max(a, 1f - d * d);
+                    }
+                    img.SetPixel(x, y, new Color(0.28f, 0.015f, 0.012f, MathF.Min(0.88f, a * 1.15f)));
+                }
+            img.GenerateMipmaps();
+            return s_bloodTex = ImageTexture.CreateFromImage(img);
+        }
+
+        /// <summary>Flamethrower plume: billowing additive fire core + dark smoke curl along the jet.</summary>
+        public void FlameJet(Vector3 muzzle, Vector3 dir)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 v = dir * Rand(12f, 20f) + InBall() * 1.4f + Vector3.Up * Rand(0.4f, 1.3f);
+                Color c = i == 0 ? new Color(1f, 0.85f, 0.35f) : new Color(1f, 0.36f, 0.06f);
+                AddGlow(muzzle + dir * (0.15f * i), v, Rand(0.14f, 0.24f), Rand(0.45f, 0.82f), Rand(0.22f, 0.38f), 0.92f, c, Flare);
+            }
+            AddDust(muzzle + dir * 0.5f, dir * 10f + Vector3.Up * 1.2f + InBall() * 0.8f, 0.22f, 0.65f, 0.45f, 0.28f, new Color(0.14f, 0.11f, 0.09f), 2.4f);
+        }
+
+        /// <summary>Additive crescent of streaks and glints along a melee swing arc.</summary>
+        public void SlashArc(Vector3 center, Vector3 forward, Vector3 right, Color tint, float radius = 1.6f, bool heavy = false)
+        {
+            Vector3 fwd = forward.LengthSquared() > 1e-4f ? forward.Normalized() : Vector3.Forward;
+            Vector3 side = right.LengthSquared() > 1e-4f ? right.Normalized() : Vector3.Right;
+            Vector3 up = side.Cross(fwd);
+            if (up.LengthSquared() < 1e-4f) up = Vector3.Up;
+            else up = up.Normalized();
+
+            int steps = heavy ? 10 : 7;
+            float span = heavy ? 1.95f : 1.55f;
+            float tilt = heavy ? 0.18f : 0.32f;
+            Color core = tint.Lerp(Colors.White, 0.45f);
+            for (int i = 0; i < steps; i++)
+            {
+                float u = steps > 1 ? (float)i / (steps - 1) : 0.5f;
+                float a = (u - 0.5f) * span;
+                float cs = MathF.Cos(a), sn = MathF.Sin(a);
+                Vector3 radial = fwd * cs + side * sn + up * ((u - 0.5f) * tilt);
+                Vector3 tangent = (-fwd * sn + side * cs).Normalized();
+                Vector3 p = center + radial * radius;
+                float thickness = heavy ? 0.055f : 0.036f;
+                AddSpark(p, tangent * (heavy ? 5.2f : 3.8f) + radial * 1.1f, thickness, 0.006f, heavy ? 0.22f : 0.16f, i % 2 == 0 ? core : tint, 0f);
+                if (i % 2 == 1)
+                    AddGlow(p, tangent * 1.6f, heavy ? 0.18f : 0.12f, heavy ? 0.38f : 0.24f, heavy ? 0.18f : 0.13f, 0.75f, tint, Flare);
+            }
+        }
+
+        /// <summary>Explosive sand column with bouncing grains and a ground ring (shark breach, heavy touchdown).</summary>
+        public void SandGeyser(Vector3 pos, float scale = 1f)
+        {
+            float s = Math.Clamp(scale, 0.4f, 2.5f);
+            float floor = FloorUnder(pos + Vector3.Up * 0.4f);
+            var sand = new Color(0.76f, 0.61f, 0.40f);
+            var grain0 = new Color(0.86f, 0.70f, 0.48f);
+            var grain1 = new Color(0.56f, 0.42f, 0.26f);
+
+            int puffs = (int)MathF.Round(7 * s);
+            for (int i = 0; i < puffs; i++)
+            {
+                Vector3 v = new Vector3(Rand(-1.6f, 1.6f), Rand(1.8f, 4.4f), Rand(-1.6f, 1.6f)) * s;
+                AddDust(pos + new Vector3(Rand(-0.35f, 0.35f), 0.12f, Rand(-0.35f, 0.35f)) * s, v,
+                    0.22f * s, Rand(0.95f, 1.55f) * s, Rand(0.85f, 1.45f), 0.48f, sand, 1.9f);
+            }
+            int chips = (int)MathF.Round(16 * s);
+            for (int i = 0; i < chips; i++)
+            {
+                Vector3 v = new Vector3(Rand(-2.4f, 2.4f), Rand(2.8f, 6.2f), Rand(-2.4f, 2.4f)) * s;
+                AddChip(pos + Vector3.Up * 0.08f, v, Rand(0.010f, 0.024f) * s,
+                    new Vector3(1f, Rand(0.8f, 1.4f), 0.8f), Rand(0.9f, 1.5f),
+                    grain0.Lerp(grain1, Rand(0f, 1f)), 9.8f, 0.4f, floor);
+            }
+            Ring(pos + Vector3.Up * 0.08f, 2.1f * s, new Color(0.84f, 0.66f, 0.42f));
+        }
+
+        /// <summary>Hot directional sparks with gravity (burning fuses, keg flames, harpoon stone hits).</summary>
+        public void FuseSparks(Vector3 pos, int count, Color tint)
+        {
+            int n = Math.Clamp(count, 1, 24);
+            Color hot = tint.Lerp(Colors.White, 0.4f);
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 v = InBall() * Rand(1.4f, 3.8f) + Vector3.Up * Rand(0.8f, 2.6f);
+                AddSpark(pos + InBall() * 0.04f, v, Rand(0.014f, 0.024f), 0.003f, Rand(0.16f, 0.36f), i == 0 ? hot : tint, 7.5f);
+            }
+            AddGlow(pos, Vector3.Up * 0.3f, 0.08f, 0.18f, 0.08f, 0.8f, hot, Flare);
+        }
+
+        /// <summary>Expanding aerial ring + halo wave (parrot alarm cry, boss roar/enrage).</summary>
+        public void AlarmWave(Vector3 pos, Color tint, float radius = 2.4f)
+        {
+            Ring(pos, radius, tint);
+            AddGlow(pos, Vector3.Zero, 0.28f, radius * 0.65f, 0.32f, 0.72f, tint, Flare);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i / 8f * Mathf.Tau;
+                Vector3 dir = new Vector3(MathF.Cos(a), Rand(-0.2f, 0.35f), MathF.Sin(a)).Normalized();
+                AddSpark(pos + dir * 0.15f, dir * (radius * 2.2f), 0.022f, 0.004f, 0.22f, tint.Lerp(Colors.White, 0.35f), 0f);
+            }
+        }
+
+        /// <summary>Subtle gunsmoke curl at a shooter's muzzle.</summary>
+        public void MuzzleSmoke(Vector3 muzzle, Vector3 dir)
+        {
+            Vector3 fwd = dir.LengthSquared() > 1e-4f ? dir.Normalized() : Vector3.Forward;
+            AddGlow(muzzle, fwd * 1.5f, 0.09f, 0.18f, 0.06f, 0.9f, new Color(1f, 0.84f, 0.48f), Flare);
+            for (int i = 0; i < 2; i++)
+                AddDust(muzzle + fwd * (0.06f * i), fwd * Rand(0.6f, 1.4f) + Vector3.Up * Rand(0.3f, 0.7f) + InBall() * 0.25f,
+                    0.07f, Rand(0.28f, 0.44f), Rand(0.45f, 0.75f), 0.32f, new Color(0.68f, 0.65f, 0.60f), 2.5f);
+        }
+
         /// <summary>Unity's blood (Fx.Blood): drops flung along the bullet that fall, and a mist that hangs a moment.
         /// <paramref name="body"/> makes the drops bigger and slower (jelly).</summary>
         private void Spray(Vector3 p, Vector3 dir, bool head, float many, Color tint, float mistAlpha, float body)
@@ -214,6 +348,19 @@ namespace GodotKit
             int mist = head ? 3 : 2;
             for (int i = 0; i < mist; i++)
                 AddDust(p + dir * 0.05f, dir * Rand(0.4f, 1f) + InBall() * 0.3f, 0.06f, head ? 0.42f : 0.28f, Rand(0.3f, 0.55f), mistAlpha, tint, 2.2f);
+            // wall splatter behind the target or floor pool underneath
+            var space = GetWorld3D()?.DirectSpaceState;
+            if (space != null && many >= 0.5f)
+            {
+                Color stain = new(MathF.Min(1f, tint.R * 3f), MathF.Min(1f, tint.G * 3f), MathF.Min(1f, tint.B * 3f), 0.9f);
+                var q = PhysicsRayQueryParameters3D.Create(p, p + dir * 2.8f, 1u);
+                q.CollideWithAreas = false;
+                var hit = space.IntersectRay(q);
+                if (hit.Count > 0)
+                    PlaceDecal(BloodTexture(), stain, (Vector3)hit["position"], ((Vector3)hit["normal"]).Normalized(), head ? 0.58f : 0.42f);
+                else if (p.Y - floor < 2.2f)
+                    PlaceDecal(BloodTexture(), stain, new Vector3(p.X + dir.X * 0.35f, floor + 0.01f, p.Z + dir.Z * 0.35f), Vector3.Up, head ? 0.62f : 0.46f);
+            }
         }
 
         /// <summary>The old small burst, for callers without a surface: blood, or a little sand.</summary>

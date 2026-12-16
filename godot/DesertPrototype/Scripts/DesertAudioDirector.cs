@@ -65,9 +65,11 @@ namespace DesertPrototype
         private AudioStreamPlayer3D _islandRumble3D;
 
         // Adaptive Music players
+        private AudioStreamPlayer _musExplore;
         private AudioStreamPlayer _musDrums;
         private AudioStreamPlayer _musBass;
         private AudioStreamPlayer _musTension;
+        private AudioStreamPlayer _musBoss;
         private AudioStreamPlayer _musSting;
         private AudioStreamPlayer _musMenu;
 
@@ -234,12 +236,61 @@ namespace DesertPrototype
             };
             AddChild(_islandRumble3D);
 
-            _musDrums = Make2DLoop("MusicDrums", BusMusic, Synth.GetOrBuild("mus_drums", AudioSynth.BuildMusicDrumsLoopWav));
-            _musBass = Make2DLoop("MusicBass", BusMusic, Synth.GetOrBuild("mus_bass", AudioSynth.BuildMusicBassLoopWav));
-            _musTension = Make2DLoop("MusicTension", BusMusic, Synth.GetOrBuild("mus_tension", AudioSynth.BuildMusicTensionLoopWav));
+            _musExplore = Make2DLoop("MusicExplore", BusMusic, null, autoplay: false);
+            _musDrums = Make2DLoop("MusicDrums", BusMusic, null, autoplay: false);
+            _musBass = Make2DLoop("MusicBass", BusMusic, null, autoplay: false);
+            _musTension = Make2DLoop("MusicTension", BusMusic, null, autoplay: false);
+            _musBoss = Make2DLoop("MusicBoss", BusMusic, null, autoplay: false);
             _musSting = new AudioStreamPlayer { Name = "MusicSting", Bus = BusMusic, VolumeDb = -8f };
             AddChild(_musSting);
-            _musMenu = Make2DLoop("MusicMenuWaltz", BusMenu, Synth.GetOrBuild("mus_waltz", AudioSynth.BuildMenuWaltzLoopWav), autoplay: false);
+            _musMenu = Make2DLoop("MusicMenuWaltz", BusMenu, null, autoplay: false);
+            bool pirateTheme = PryingEyes.Edition.Pirate;
+            System.Threading.Tasks.Task.Run(() => AudioSynth.BuildMenuWaltzLoopWav(pirateTheme)).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) CallDeferred(MethodName.OnMenuMusicReady, t.Result);
+            });
+            System.Threading.Tasks.Task.Run(() => AudioSynth.BuildMusicExploreLoopWav(pirateTheme)).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) CallDeferred(MethodName.OnExploreMusicReady, t.Result);
+            });
+            System.Threading.Tasks.Task.Run(() => (
+                AudioSynth.BuildMusicDrumsLoopWav(pirateTheme),
+                AudioSynth.BuildMusicBassLoopWav(pirateTheme),
+                AudioSynth.BuildMusicTensionLoopWav(pirateTheme),
+                AudioSynth.BuildMusicBossLoopWav(pirateTheme)
+            )).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully)
+                    CallDeferred(MethodName.OnCombatMusicReady, t.Result.Item1, t.Result.Item2, t.Result.Item3, t.Result.Item4);
+            });
+        }
+
+        private void OnMenuMusicReady(AudioStreamWav wav)
+        {
+            if (!IsInstanceValid(_musMenu)) return;
+            _musMenu.Stream = wav;
+            if (MenuMusicActive && !_musMenu.Playing) _musMenu.Play();
+        }
+
+        private void OnExploreMusicReady(AudioStreamWav wav)
+        {
+            if (!IsInstanceValid(_musExplore)) return;
+            _musExplore.Stream = wav;
+            _musExplore.Play();
+        }
+
+        private void OnCombatMusicReady(AudioStreamWav drums, AudioStreamWav bass, AudioStreamWav tension, AudioStreamWav boss)
+        {
+            if (!IsInstanceValid(_musDrums)) return;
+            _musDrums.Stream = drums;
+            _musBass.Stream = bass;
+            _musTension.Stream = tension;
+            _musBoss.Stream = boss;
+            // start all four together so they stay sample-locked
+            _musDrums.Play(0f);
+            _musBass.Play(0f);
+            _musTension.Play(0f);
+            _musBoss.Play(0f);
         }
 
         private AudioStreamPlayer Make2DLoop(string name, string bus, AudioStreamWav wav, bool autoplay = true)
@@ -265,6 +316,8 @@ namespace DesertPrototype
             Synth.GetOrBuild("bell", AudioSynth.BuildBellTollWav);
             Synth.GetOrBuild("boss_roar", () => AudioSynth.BuildBossRoarWav(44));
             Synth.GetOrBuild("blast", () => AudioSynth.BuildBlastWav(103));
+            if (PryingEyes.Edition.Pirate)
+                foreach (string cue in CorsairAudio.Names) CorsairAudio.Get(Synth, cue);
             // a few milliseconds now, so that the first shot at a wall does not stall the game
             for (int i = 0; i < ImpactFx.SurfaceCount; i++) ImpactClip((ImpactSurface)i);
             RicochetClip();
@@ -298,6 +351,9 @@ namespace DesertPrototype
             id.StartsWith("impact_", StringComparison.Ordinal) ? (1.5f, 30f)
             : id == "ricochet" ? (2f, 35f)
             : id == "casing" || id == "casing_shell" ? (1f, 14f)
+            : id == "corsair_macaw" ? (10f, 105f)
+            : id is "corsair_bomb_blast" or "corsair_keg_blast" ? (12f, 135f)
+            : id is "corsair_fuse" or "corsair_ratchet" ? (7f, 45f)
             : (5f, 95f);
 
         public void SetMenuMode(bool active)
@@ -412,11 +468,14 @@ namespace DesertPrototype
             Set(AudioServer.GetBusIndex(BusSfx), effects);
             Set(AudioServer.GetBusIndex(BusMusic), music);
             Set(AudioServer.GetBusIndex(BusAmbience), ambience);
-            Set(AudioServer.GetBusIndex(BusMenu), menu);
+            Set(AudioServer.GetBusIndex(BusMenu), menu * music);
         }
 
         public void PlayUiClick() =>
             Synth.PlayUi(Synth.GetOrBuild("mech_click", () => AudioSynth.BuildMechWav("click", 3)), -14f, 1.35f, BusSfx);
+
+        public void PlayUiHover() =>
+            Synth.PlayUi(Synth.GetOrBuild("ui_hover", AudioSynth.BuildUiHoverWav), -18f, 0.96f + (float)_rng.NextDouble() * 0.08f, BusSfx);
 
         public void PlayHitConfirm(bool kill)
         {
@@ -433,6 +492,7 @@ namespace DesertPrototype
 
         private AudioStreamWav ResolveClip(string id)
         {
+            if (id.StartsWith("corsair_", StringComparison.Ordinal)) return CorsairAudio.Get(Synth, id);
             if (id.EndsWith("_sup", StringComparison.Ordinal))
             {
                 string set = id[..^4];
@@ -519,19 +579,20 @@ namespace DesertPrototype
 
                 case "magia_gesto":
                 case "magia_scintille":
+                    return Synth.GetOrBuild("magia_gesto", () => AudioSynth.BuildMagicElementWav("magia_gesto"));
                 case "pickup_essence":
-                    return Synth.GetOrBuild("scope_tone", AudioSynth.BuildScopeToneWav);
+                    return Synth.GetOrBuild("pickup_essence", () => AudioSynth.BuildPickupChimeWav("pickup_essence"));
                 case "magia_fuoco":
                 case "magia_fulmine":
                 case "magia_gelo":
                 case "magia_sangue":
                 case "magia_essenza":
-                    return Synth.GetOrBuild("magic_cast", () => AudioSynth.BuildSpecialShotWav("beam", 77));
+                    return Synth.GetOrBuild(id, () => AudioSynth.BuildMagicElementWav(id));
 
                 case "pickup_relic":
                 case "pickup_med":
                 case "powerup":
-                    return Synth.GetOrBuild("pickup_chime", AudioSynth.BuildHitTickWav);
+                    return Synth.GetOrBuild(id, () => AudioSynth.BuildPickupChimeWav(id));
 
                 default:
                     return Synth.GetOrBuild("mech_click", () => AudioSynth.BuildMechWav("click", 3));
@@ -626,7 +687,7 @@ namespace DesertPrototype
             float cricketLevel = outdoorGain * Math.Clamp(night * (1f - storm * 1.4f), 0f, 1f) * (1f - 0.6f * wind) * (1f - biome.Ice);
             float targetCrickDb = cricketLevel > 0.05f ? Mathf.Lerp(-32f, -14f, cricketLevel) : -80f;
 
-            bool nearCathedralRoom = NearCathedral(listener, 65f);
+            bool nearCathedralRoom = !PryingEyes.Edition.Pirate && NearCathedral(listener, 65f);
             float targetRoomDb = indoor && !nearCathedralRoom ? -16f : -80f;
             float targetOrganDb = indoor && nearCathedralRoom ? -15f : -80f;
 
@@ -697,37 +758,50 @@ namespace DesertPrototype
         {
             if (MenuMusicActive)
             {
-                SmoothVolume(_musMenu, -12f, dt * 2.5f);
+                if (_musMenu != null && _musMenu.Stream != null && !_musMenu.Playing) _musMenu.Play();
+                SmoothVolume(_musMenu, -11f, dt * 2.5f);
+                SmoothVolume(_musExplore, -80f, dt * 3f);
                 SmoothVolume(_musDrums, -80f, dt * 3f);
                 SmoothVolume(_musBass, -80f, dt * 3f);
                 SmoothVolume(_musTension, -80f, dt * 3f);
+                SmoothVolume(_musBoss, -80f, dt * 3f);
                 return;
             }
             SmoothVolume(_musMenu, -80f, dt * 3f);
             if (_musMenu != null && _musMenu.VolumeDb <= -72f && _musMenu.Playing) _musMenu.Stop();
 
             bool inCombat = Enemies != null && Enemies.AwakeEnemyCount > 0;
-            if (inCombat) _combatCoolTimer = 3.5f;
+            bool bossActive = Enemies != null && Enemies.CurrentHudBoss.Visible;
+            if (inCombat || bossActive) _combatCoolTimer = 3.5f;
             else if (_combatCoolTimer > 0f) _combatCoolTimer -= dt;
 
-            bool combatActive = inCombat || _combatCoolTimer > 0f;
+            bool combatActive = inCombat || bossActive || _combatCoolTimer > 0f;
             if (_wasInCombat && !combatActive)
             {
                 if (_musSting != null)
                 {
-                    _musSting.Stream = Synth.GetOrBuild("mus_cleared", AudioSynth.BuildMusicClearedStingWav);
-                    _musSting.VolumeDb = -10f;
+                    bool pirate = PryingEyes.Edition.Pirate;
+                    _musSting.Stream = Synth.GetOrBuild(pirate ? "mus_cleared_pirate" : "mus_cleared",
+                        () => AudioSynth.BuildMusicClearedStingWav(pirate));
+                    _musSting.VolumeDb = -9f;
                     _musSting.Play();
                 }
             }
             _wasInCombat = combatActive;
 
-            float target = combatActive ? Math.Clamp(0.45f + (Enemies != null ? Enemies.AwakeEnemyCount * 0.12f : 0f), 0f, 1f) : 0f;
+            float target = combatActive
+                ? Math.Clamp((bossActive ? 0.85f : 0.45f) + (Enemies != null ? Enemies.AwakeEnemyCount * 0.12f : 0f), 0f, 1f)
+                : 0f;
             MusicCombatIntensity = Mathf.MoveToward(MusicCombatIntensity, target, dt * 0.7f);
 
+            float exploreDb = MusicCombatIntensity < 0.35f
+                ? Mathf.Lerp(IsIndoorActive ? -23f : -16f, -38f, MusicCombatIntensity / 0.35f)
+                : -80f;
+            SmoothVolume(_musExplore, exploreDb, dt * 1.8f);
             SmoothVolume(_musDrums, MusicCombatIntensity > 0.08f ? Mathf.Lerp(-36f, -12f, MusicCombatIntensity) : -80f, dt * 2.5f);
-            SmoothVolume(_musBass, MusicCombatIntensity > 0.25f ? Mathf.Lerp(-36f, -13f, MusicCombatIntensity) : -80f, dt * 2.5f);
-            SmoothVolume(_musTension, MusicCombatIntensity > 0.55f ? Mathf.Lerp(-34f, -14f, MusicCombatIntensity) : -80f, dt * 2.5f);
+            SmoothVolume(_musBass, MusicCombatIntensity > 0.24f ? Mathf.Lerp(-36f, -13f, MusicCombatIntensity) : -80f, dt * 2.5f);
+            SmoothVolume(_musTension, MusicCombatIntensity > 0.48f ? Mathf.Lerp(-34f, -13.5f, MusicCombatIntensity) : -80f, dt * 2.5f);
+            SmoothVolume(_musBoss, bossActive || MusicCombatIntensity > 0.85f ? -12.5f : -80f, dt * 2.0f);
         }
 
         /// <summary>What the rider sits on and how hard it is revving, for the engine's voice.</summary>

@@ -127,6 +127,17 @@ static class Program
               && !Corsairs.GetsUp(false, false, false, true, 0), "The skull, a blast, a blade or a spell put them down for good");
         Check(!Corsairs.GetsUp(false, false, false, false, Corsairs.MostRevives), "They get up only so many times");
         Check(Corsairs.ReviveDelay >= 3f && Corsairs.ReviveHealth <= 0.5f, "A heap of bones gives time to finish it, and gets up weaker");
+
+        // the boarding cutlass (CutlassRules)
+        Check(CutlassRules.StepDamage(2, false) > CutlassRules.StepDamage(1, false) && CutlassRules.StepDamage(1, false) > CutlassRules.StepDamage(0, false),
+            "Cutlass 3-hit combo escalates in damage");
+        Check(CutlassRules.StepDamage(0, true) > CutlassRules.StepDamage(2, false), "Heavy sweep hits harder than light combo finisher");
+        Check(CutlassRules.NextComboStep(0, 0.3f) == 1 && CutlassRules.NextComboStep(2, 0.3f) == 0 && CutlassRules.NextComboStep(1, 2.0f) == 0,
+            "Cutlass combo wraps and resets after idle window");
+        float blocked = CutlassRules.DamageThroughBlock(40f, 30f, out float used);
+        Check(blocked < 15f && used == CutlassRules.BlockStaminaCost, "Blocking with stamina cuts most incoming melee damage");
+        float unblocked = CutlassRules.DamageThroughBlock(40f, 0f, out float usedEmpty);
+        Check(unblocked == 40f && usedEmpty == 0f, "Blocking without stamina lets full damage through");
     }
 
     // ------------------------------------------------------------------ what they carry

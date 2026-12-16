@@ -141,7 +141,7 @@ namespace DesertPrototype
                 .Replace("(in volo, tienilo premuto per lanciarti)", "(in volo, tienilo di più per lanciarti)")
                 .Replace("W/S gas-freno, A/D virata, Spazio sali, F atterra e scendi",
                     "levetta sinistra per gas, freno e virata, A per salire, tieni X per atterrare e scendere")
-                .Replace("[F]", "[X]").Replace("Premi F", "Tieni X").Replace("[G]", "[croce a destra, a lungo]");
+                .Replace("[F]", "[Tieni X]").Replace("Premi F", "Tieni X").Replace("[G]", "[croce a destra, a lungo]");
 
         // ------------------------------------------------------------------ points, messages
         private int PointsOf(Seat s) => s.Index == 0 ? _cathedralWorks.RunPoints : s.Points;
@@ -942,15 +942,16 @@ namespace DesertPrototype
             if (s.DamageTrailHold > 0f) s.DamageTrailHold = MathF.Max(0f, s.DamageTrailHold - dt);
             else if (s.DamageTrail > s.Health) s.DamageTrail = MathF.Max(s.Health, s.DamageTrail - dt * 25f);
 
+            var trait = PirateTraits.Of(Facades.FacadeKit.SailKind);
             if (s.Input.LastSample.SprintHeld && s.Player.Velocity.LengthSquared() > 2f && !s.Rider.IsInAnyVehicle)
                 s.Stamina = MathF.Max(0f, s.Stamina - dt * 16f);
             else
-                s.Stamina = MathF.Min(100f, s.Stamina + dt * 22f);
+                s.Stamina = MathF.Min(100f, s.Stamina + dt * 22f * trait.StaminaRegenMult);
 
-            // Unity's recovery: the shield after six quiet seconds, the health after ten
+            // Unity's recovery: the shield after six quiet seconds (faster on Coral island), the health after ten
             s.SinceHurt += dt;
             if (s.Downed || s.Dead) return;
-            if (s.SinceHurt > 6f && s.Shield < s.MaxShield)
+            if (s.SinceHurt > 6f * trait.ShieldDelayMult && s.Shield < s.MaxShield)
                 s.Shield = MathF.Min(s.MaxShield, s.Shield + dt * 8f);
             if (s.SinceHurt > 10f && s.Health < s.MaxHealth)
                 s.Health = MathF.Min(s.MaxHealth, s.Health + dt * 3f * s.Perks.MaxHpMult);
@@ -1017,6 +1018,15 @@ namespace DesertPrototype
 
             // as Unity: a blow weighs half again (the rune's skin softens it) and the shield takes three fifths of it
             dmg *= 1.5f * s.Magic.State.DamageTakenMult;
+            if (s.Combat != null && s.Combat.IsBlockingCutlass)
+            {
+                dmg = CutlassRules.DamageThroughBlock(dmg, s.Stamina, out float used);
+                if (used > 0f)
+                {
+                    s.Stamina = MathF.Max(0f, s.Stamina - used);
+                    _audioDirector?.PlayEvent("impact_metal", s.Player.GlobalPosition, 0.85f, 1.15f);
+                }
+            }
             float absorbed = MathF.Min(s.Shield, dmg * 0.6f);
             s.Shield -= absorbed;
             s.Health = MathF.Max(0f, s.Health - (dmg - absorbed));

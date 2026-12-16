@@ -13,10 +13,14 @@ raids) and `DesertSkyIslandSystem.ShipLooks.cs` (what a ship is made of).
 
 ## How it plays
 
-* **Coming and going.** The first ship comes 50 s into a run, then one every 75 to 150 s, never more than two at once. A ship
-  starts 900 m from a captain, behind or to the side of where they look. Its course passes 30 to 140 m beside them, and never
-  within 320 m of the player's own island. It is gone once it is 1300 m from everybody, unless someone is aboard. A new run sweeps
-  all the ships away.
+* **Coming and going.** The first ship comes after 22 s, then one every 35 to 65 s, up to four at once. A ship starts 580 m from a
+  standing captain, behind or to the side of where they look, with at least 260 m to the rest of the standing party. Its course passes
+  18 to 60 m from that captain when the way is clear. Near the player's island it instead aims to pass 180 m from the island's centre.
+  Ships give way to a hull ahead. A ship is gone once it is 920 m from everybody, unless someone is aboard. A new run sweeps all the
+  ships away. Distant ships draw their haulers' ropes with two segments; close ships use eight. Dynamic desert wind (`DesertWind`)
+  boosts sails; the player's deck cannons (`IslandCannonNode`) fire round shot or chain shot (`DesertShipBattle`) to slow, burn and
+  sink enemy hulls. Night storms can summon a *Galea della Tempesta* (double doubloons before dawn), and after three ships are taken or
+  sunk the Commodore's *Ammiraglia* appears with a naval trophy (`PirateEvents`).
 * **Hauling.** Six haulers (*alatori*) walk on the sand ahead of the bow in two files. Each pulls his own rope, made fast to a
   cleat at the bow, at about forty-five degrees. Each man hauling adds 0.48 m/s: six make 2.9 m/s, slower than a captain's run.
   Near a captain (125 m) each hauler is an enemy, and far from everyone he is a figure again. If he is hurt or a captain comes
@@ -25,8 +29,8 @@ raids) and `DesertSkyIslandSystem.ShipLooks.cs` (what a ship is made of).
 * **The course.** A ship turns at 5° a second. Its course bends around what stands on the sand ahead, so its haulers walk around
   buildings. Its height follows the sand and the buildings under it, keeping 12 m of air under the hull's belly; it rises at
   1.6 m/s and sinks at 0.8.
-* **The hunt.** A ship sights a captain on the sand within 240 m and hunts them for 40 s, steering for where they are going. It
-  then returns to its course and hunts nobody for another 60 s. The first time, a banner (*NAVE PIRATA!*) says who it is and how to
+* **The hunt.** A ship sights a captain within 260 m and hunts them for 50 s, steering for where they are going. It
+  then returns to its course and hunts nobody for another 45 s. The first time, a banner (*NAVE PIRATA!*) says who it is and how to
   stop it.
 * **Attacks**, once its crew is out (a captain within 170 m):
   * The broadside: four swivel guns on the hull, two to a side. They are the guns of the old islands, with the same fuse, ball,

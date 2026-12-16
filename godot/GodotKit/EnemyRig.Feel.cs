@@ -81,19 +81,27 @@ namespace GodotKit
         // ------------------------------------------------------------------ the flinch
         private Vector3 _flinchAxis = Vector3.Right;
 
+        /// <summary>Direction of the last blow in local rig space (used by procedural bodies for per-bone flinch).</summary>
+        public Vector3 HitImpulseLocal { get; private set; } = Vector3.Back;
+
+        /// <summary>Current hit recoil envelope (1 at impact, decaying to 0).</summary>
+        public float HitRecoilStrength => _hitRecoil;
+
         /// <summary>A blow going <paramref name="hitDir"/> pushes the top of the body that way (from the front, back).</summary>
         private void Flinch(Vector3 hitDir)
         {
             Vector3 local = GlobalTransform.Basis.Orthonormalized().Transposed() * hitDir;
+            HitImpulseLocal = local.LengthSquared() > 1e-4f ? local.Normalized() : Vector3.Back;
             var flat = new Vector3(local.X, 0f, local.Z);
             _flinchAxis = flat.LengthSquared() > 1e-4f ? Vector3.Up.Cross(flat.Normalized()) : Vector3.Right;
         }
 
-        /// <summary>The tilt of the flinch, as a rotation of the visual: snapped at the blow, easing back.</summary>
+        /// <summary>The tilt of the flinch, as a rotation of the visual: snapped at the blow, easing back with a light spring settle.</summary>
         private Vector3 FlinchTilt(float most)
         {
-            float k = _hitRecoil * _hitRecoil * (3f - 2f * _hitRecoil);
-            return _flinchAxis * (k * most);
+            float s = _hitRecoil * _hitRecoil * (3f - 2f * _hitRecoil);
+            float spring = MathF.Sin((1f - _hitRecoil) * Mathf.Pi * 2.2f) * _hitRecoil * 0.16f;
+            return _flinchAxis * ((s + spring) * most);
         }
 
         // ------------------------------------------------------------------ the leap

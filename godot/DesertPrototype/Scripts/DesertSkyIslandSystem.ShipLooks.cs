@@ -62,7 +62,7 @@ namespace DesertPrototype
             Hold(made, d);
             Hull(made, d);
             DeckWorks(made, d);
-            _worksLook ??= ProceduralMaterials.CreateProp(smooth: 0.12f, fixedBrightness: true, paving: 0f, fogMul: 0.4f, bounce: 0.4f, windSway: false);
+            _worksLook ??= ProceduralMaterials.CreateProp(smooth: 0.22f, fixedBrightness: true, paving: 0.35f, fogMul: 0.4f, bounce: 0.45f, windSway: false);
             d.Works = made.Mesh.ToMesh(_worksLook);
             d.Solid.AddRange(made.Solid);
             _designs[design] = d;

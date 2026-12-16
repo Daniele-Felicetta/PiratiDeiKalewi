@@ -51,7 +51,18 @@ on a rope, drops it to fight with a knife when hurt or approached, and takes it 
   and `DesertCorsairHazards.cs` (`DesertHarpoon`, `DesertBomb`). The haul uses `DesertTarget.Yank` and `PlayerRig.Yank`.
 * Numbers: `DesertBestiary.Corsair`. Names: `PirateText.cs`. Loot: `Bottino` in `godot/Rules/Cathedral/Catalogo.cs`.
 * Bodies: `DesertCreatureModels.Corsairs.cs` holds the five people. They share one jointed body (`SailorBody`) that walks by the enemy's
-  speed and poses its arms for each trick. `DesertCreatureModels.Beasts.cs` holds the shark and the parrot.
+  velocity, including retreat and strafing. The two-joint leg solve controls foot travel and keeps the ankles level through the
+  weight-bearing part of a step. Fitted shoulders, faces with modelled contours, and hinged coat tails give the crew more natural
+  silhouettes. Strike poses follow the rig's strike timer. Boarding adds a landing crouch, the harpooner
+  braces against the returning line, the grenadier follows through after release, and the drowned folds into a heap before it rises.
+  `DesertCreatureModels.Beasts.cs` drives the shark's breach, dive and thrash, and the parrot's bank, glide, wing fold and recovery.
+  Procedural joints update on the rig's physics tick, which lets Godot interpolate the whole pose at render time. Short blends carry
+  the current posture into the next action, including alternating axe strikes, leaving the boarding rope and falling out of flight.
+* Materials: the GPT Image albedo swatches in `godot/DesertPrototype/assets/Models/Corsairs` supply weathered cotton, skin, oilskin,
+  harness leather, iron, bone, timber, shark skin and scarlet feathers for the procedural meshes.
+* Sound: `CorsairAudio.cs` builds cached spatial cues from layered tones and filtered noise. The enemy director plays them at the
+  corresponding actions, including the harpoon ratchet, the fuse, bomb bounces, boarding, the bones falling and rising, and the
+  macaw's alarm. The bomb and keg have separate blast sounds.
 * Checks:
   * `tools/combatlab`.
   * `-autotest` (`DesertBootstrap.SelfCheck.Corsairs.cs`): the old kinds are recast, every head can be hit, and each trick works. The

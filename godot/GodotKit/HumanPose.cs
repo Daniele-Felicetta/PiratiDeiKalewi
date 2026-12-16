@@ -16,7 +16,7 @@ namespace GodotKit
         private Node3D _weapon;
         private Vector3 _wristR, _wristL, _muzzle;
         private bool _short;
-        private float _phase, _aim;
+        private float _phase, _aim, _strideBlend, _recoil;
 
         /// <summary>The hands hold a rope over the chest instead of hanging.</summary>
         public bool Hauling { get; set; }
@@ -44,6 +44,9 @@ namespace GodotKit
             _thighR = skeleton.FindBone("Thigh_R"); _shinR = skeleton.FindBone("Shin_R");
         }
 
+        /// <summary>Applies a brief weapon recoil kick when firing.</summary>
+        public void KickRecoil() => _recoil = 1f;
+
         /// <summary>World position of the muzzle, or null with empty hands.</summary>
         public Vector3? Muzzle => _weapon != null && _weapon.IsInsideTree() ? _weapon.ToGlobal(_muzzle) : null;
 
@@ -67,9 +70,12 @@ namespace GodotKit
 
         public void Step(float speed, bool aiming, float dt, float sit = 0f)
         {
-            float walk = Mathf.Clamp(speed / 2.2f, 0f, 1f);
-            if (speed > 0.2f) _phase = Mathf.PosMod(_phase + dt * speed * 4f, Mathf.Tau);
-            _aim = Mathf.MoveToward(_aim, aiming ? 1f : 0f, dt * 6f);
+            float targetWalk = Mathf.Clamp(speed / 2.2f, 0f, 1f);
+            _strideBlend = Mathf.Lerp(_strideBlend, targetWalk, 1f - Mathf.Exp(-10f * dt));
+            float walk = _strideBlend;
+            if (speed > 0.15f) _phase = Mathf.PosMod(_phase + dt * speed * 4f, Mathf.Tau);
+            _aim = Mathf.MoveToward(_aim, aiming ? 1f : 0f, dt * 6.5f);
+            if (_recoil > 0f) _recoil = Mathf.MoveToward(_recoil, 0f, dt * 7.5f);
 
             bool swimming = SwimPhase >= 0f, gliding = Spread > 0.01f;
             if (_weapon != null) _weapon.Visible = !swimming && !gliding;
@@ -115,7 +121,14 @@ namespace GodotKit
                 Transform3D aimed = _short
                     ? Stance(new Vector3(0f, 1.58f, 0.44f), Vector3.Back)
                     : Stance(new Vector3(-0.07f, 1.49f, 0.12f), Vector3.Back);
-                _weapon.Transform = ready.InterpolateWith(aimed, _aim * _aim * (3f - 2f * _aim));
+                Transform3D weaponXf = ready.InterpolateWith(aimed, _aim * _aim * (3f - 2f * _aim));
+                if (_recoil > 0.001f)
+                {
+                    float rk = _recoil * _recoil;
+                    weaponXf.Origin += new Vector3(0f, 0.025f * rk, -0.055f * rk);
+                    weaponXf.Basis = weaponXf.Basis * new Basis(Vector3.Right, 0.16f * rk);
+                }
+                _weapon.Transform = weaponXf;
                 right = _weapon.Transform * _wristR;
                 left = _weapon.Transform * _wristL;
             }

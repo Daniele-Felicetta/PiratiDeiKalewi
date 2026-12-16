@@ -456,6 +456,9 @@ void fragment() {
 
         // ------------------------------------------------------------------ holes
         private void Hole(ImpactSurface surface, Vector3 p, Vector3 n, float size)
+            => PlaceDecal(HoleTexture(surface), Colors.White, p, n, size);
+
+        private void PlaceDecal(Texture2D tex, Color modulate, Vector3 p, Vector3 n, float size)
         {
             int i = _holeNext;
             _holeNext = (_holeNext + 1) % HoleCap;
@@ -477,8 +480,8 @@ void fragment() {
                 AddChild(d);
             }
             _holeAge[i] = 0f;
-            d.TextureAlbedo = HoleTexture(surface);
-            d.Modulate = Colors.White;
+            d.TextureAlbedo = tex;
+            d.Modulate = modulate;
             d.Size = new Vector3(size, 0.08f, size);
             // the decal projects along its -Y: Y out of the wall, a random turn about it
             Vector3 t = (MathF.Abs(n.Y) > 0.95f ? Vector3.Right : Vector3.Up).Cross(n).Normalized();

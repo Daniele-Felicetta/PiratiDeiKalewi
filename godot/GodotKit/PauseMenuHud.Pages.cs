@@ -74,7 +74,7 @@ namespace GodotKit
             _charProblemsLabel = Para(s, "", 90, 510, 1100, 20, 13, MenuLook.Warn, null, HorizontalAlignment.Center);
 
             // with islands to choose there are three buttons in the row
-            Btn(s, "Nuovo personaggio", HasIslands ? 165 : 280, 532, HasIslands ? 300 : 341, 50, 22, () =>
+            Btn(s, Wording.T("Nuovo personaggio"), HasIslands ? 165 : 280, 532, HasIslands ? 300 : 341, 50, 22, () =>
             {
                 _createNameEdit.Text = "";
                 _createErrorLabel.Text = "";
@@ -158,7 +158,7 @@ namespace GodotKit
             }
 
             _selectedCharId = selected?.Id ?? "";
-            _charName.Text = selected?.Name ?? "Nessun personaggio";
+            _charName.Text = selected?.Name ?? Wording.T("Nessun personaggio");
             _charXpBar.Value = selected?.LevelProgress ?? 0f;
             _charLevel.Text = selected != null ? $"LIVELLO {selected.Level}" : "";
             int look = selected != null ? Array.IndexOf(_lookNames, selected.LookName) : -1;
@@ -177,7 +177,7 @@ namespace GodotKit
         private void BuildCharacterCreateScreen()
         {
             var s = Screen(MenuScreen.CharacterCreate);
-            Title(s, "Nuovo personaggio", 134);
+            Title(s, Wording.T("Nuovo personaggio"), 134);
             bool islands = HasIslands;      // the choice of island needs room: everything above sits closer
             Text(s, "NOME", 440, islands ? 180 : 194, 400, 20, 13, MenuLook.Brass, MenuLook.Spaced, HorizontalAlignment.Center);
             _createNameEdit = new LineEdit
@@ -373,8 +373,16 @@ namespace GodotKit
             var page = SettingsPage(s);
             Choice(page, "Modalità schermo", new[] { "Finestra", "Schermo intero" }, () => Settings.WindowMode, i => Settings.WindowMode = i,
                 "A schermo intero il gioco occupa tutto il monitor.");
+            Choice(page, "Risoluzione", new[] { "Nativa", "1280 × 720", "1600 × 900", "1920 × 1080", "2560 × 1440" },
+                () => Settings.ResolutionPreset, i => Settings.ResolutionPreset = i,
+                "Dimensione della finestra (in finestra) o del monitor.");
             Switch(page, "Sincronia verticale", "Spenta", "Attiva", () => Settings.VSync, on => Settings.VSync = on,
                 "Allinea i fotogrammi al monitor: niente strappi nell'immagine.");
+            int[] fpsCaps = { 0, 30, 60, 90, 120, 144, 240 };
+            Choice(page, "Limite fotogrammi", new[] { "Illimitato", "30", "60", "90", "120", "144", "240" },
+                () => Math.Max(0, Array.IndexOf(fpsCaps, Settings.MaxFps)),
+                i => Settings.MaxFps = fpsCaps[Math.Clamp(i, 0, fpsCaps.Length - 1)],
+                "Tetto massimo ai fotogrammi al secondo (ignorato con sincronia verticale attiva).");
 
             page = SettingsPage(s, 36f);
             Percent(page, "Luminosità", () => Settings.Brightness, v => Settings.Brightness = v, "Quanto è chiara l'immagine.");
@@ -416,12 +424,21 @@ namespace GodotKit
                 "A interruttore: un tocco per abbassarsi, un altro per rialzarsi.");
             Switch(page, "Correre", "Tenendo premuto", "A interruttore", () => Settings.SprintToggle, on => Settings.SprintToggle = on,
                 "A interruttore: un tocco per correre, un altro per camminare.");
+            Btn(page, "Elenco dei comandi", 240, 268, 360, 42, 18, () =>
+            {
+                _guidePage = _footerOnPad ? 2 : 1;
+                Open(MenuScreen.Guide, MenuScreen.Settings);
+            });
 
-            page = SettingsPage(s);
+            page = SettingsPage(s, 40f);
             Switch(page, "Visuale", "Prima persona", "Terza persona", () => Settings.ThirdPerson, on => Settings.ThirdPerson = on,
                 "Da dietro le spalle, o con i propri occhi.");
             Slide(page, "Distanza in terza persona", 1.8f, 4.5f, 0.05f, () => Settings.ThirdDistance, v => Settings.ThirdDistance = v,
                 v => $"{v:0.00} m", "Quanto sta indietro la camera.");
+            Slide(page, "Altezza in terza persona", -0.2f, 0.6f, 0.02f, () => Settings.ThirdHeight, v => Settings.ThirdHeight = v,
+                v => $"{v:+0.00;-0.00;0.00} m", "Quanto sta alta la camera rispetto alle spalle.");
+            Slide(page, "Spalla in terza persona", -0.8f, 0.8f, 0.02f, () => Settings.ThirdShoulder, v => Settings.ThirdShoulder = v,
+                v => $"{v:+0.00;-0.00;0.00} m", "Lo spostamento laterale della camera dietro la spalla.");
             Choice(page, "Mirino", new[] { "Classico", "Punto", "Nessuno" }, () => Settings.CrosshairStyle, i => Settings.CrosshairStyle = i,
                 "Il segno al centro dello schermo.");
             Percent(page, "Movimento della visuale", () => Settings.MotionIntensity, v => Settings.MotionIntensity = v,
@@ -547,7 +564,7 @@ namespace GodotKit
             MenuSettingsSnapshot s = Settings;
             switch (_settingsPage)
             {
-                case 0: s.WindowMode = fresh.WindowMode; s.VSync = fresh.VSync; break;
+                case 0: s.WindowMode = fresh.WindowMode; s.ResolutionPreset = fresh.ResolutionPreset; s.VSync = fresh.VSync; s.MaxFps = fresh.MaxFps; break;
                 case 1:
                     s.Brightness = fresh.Brightness; s.VerticalFov = fresh.VerticalFov; s.ShadowQuality = fresh.ShadowQuality;
                     s.RenderScalePercent = fresh.RenderScalePercent; s.AntiAlias = fresh.AntiAlias; s.SplitLight = fresh.SplitLight;
@@ -562,8 +579,9 @@ namespace GodotKit
                     s.InvertPadY = fresh.InvertPadY; s.AimToggle = fresh.AimToggle; s.CrouchToggle = fresh.CrouchToggle; s.SprintToggle = fresh.SprintToggle;
                     break;
                 case 4:
-                    s.ThirdPerson = fresh.ThirdPerson; s.ThirdDistance = fresh.ThirdDistance; s.CrosshairStyle = fresh.CrosshairStyle;
-                    s.MotionIntensity = fresh.MotionIntensity; s.CompanionScale = fresh.CompanionScale; s.ShowFps = fresh.ShowFps; s.PauseOnFocusLoss = fresh.PauseOnFocusLoss;
+                    s.ThirdPerson = fresh.ThirdPerson; s.ThirdDistance = fresh.ThirdDistance; s.ThirdHeight = fresh.ThirdHeight; s.ThirdShoulder = fresh.ThirdShoulder;
+                    s.CrosshairStyle = fresh.CrosshairStyle; s.MotionIntensity = fresh.MotionIntensity; s.CompanionScale = fresh.CompanionScale;
+                    s.ShowFps = fresh.ShowFps; s.PauseOnFocusLoss = fresh.PauseOnFocusLoss;
                     break;
             }
             RefreshSettingsUi();
@@ -653,7 +671,16 @@ namespace GodotKit
         // the shoulder buttons (or Q and E) turn the pages of the settings and of the guide
         public override void _Input(InputEvent @event)
         {
-            if (!Visible || (CurrentScreen != MenuScreen.Settings && CurrentScreen != MenuScreen.Guide)) return;
+            if (!Visible) return;
+            if (@event is InputEventJoypadButton { Pressed: true } || (@event is InputEventJoypadMotion jm && MathF.Abs(jm.AxisValue) > 0.35f))
+            {
+                if (!_footerOnPad) { _footerOnPad = true; UpdateFooterText(); }
+            }
+            else if (@event is InputEventKey { Pressed: true } || @event is InputEventMouseButton { Pressed: true })
+            {
+                if (_footerOnPad) { _footerOnPad = false; UpdateFooterText(); }
+            }
+            if (CurrentScreen != MenuScreen.Settings && CurrentScreen != MenuScreen.Guide) return;
             int turn = @event switch
             {
                 InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.LeftShoulder } => -1,

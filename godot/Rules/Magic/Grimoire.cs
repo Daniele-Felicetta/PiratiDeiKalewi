@@ -70,7 +70,7 @@ namespace PryingEyes
             N(10, Edition.T("Stabilità Oscura"), "rinculo -30%", Edition.T("Qualcosa tiene ferma la canna insieme a te."), 40),
             N(11, "Clessidra di Piombo", Edition.T("ogni uccisione allunga il sigillo sull'arma di 1,5 s"), "La sabbia della clessidra è polvere da sparo.", 41),
             N(12, "Danni Critici", "un colpo su quattro è critico: danno x2,5", Edition.T("L'occhio tracciato sull'arma sceglie dove ferire."), 50),
-            N(13, "Sanguinamento", "i colpi aprono ferite che sanguinano", "Il sangue chiama sangue.", 51),
+            N(13, "Sanguinamento", "i colpi aprono ferite che sanguinano", Edition.T("Il sangue chiama sangue."), 51),
             N(14, "Incendiario", "i colpi incendiano", "La canna ricorda la forgia.", 52),
             N(15, "Corrosivo", "i colpi corrodono: chi è colpito subisce il 30% in più da tutto", Edition.T("L'icore verde mangia il ferro e la pelle."), 53),
             N(16, "Elettrificato", "i colpi stordiscono e saltano a due nemici vicini", "Il caricatore ronza come un alveare.", 54),

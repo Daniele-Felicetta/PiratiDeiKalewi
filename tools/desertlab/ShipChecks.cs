@@ -154,6 +154,15 @@ static partial class Program
         Check("SHIP_COURSE_PASSES_BY", course && unseen, $"from {DesertSkyShips.SpawnFar:F0} m out, behind or beside the look; passing {closest:F0} to {farthest:F0} m away",
             $"{DesertSkyShips.PassMin:F0} to {DesertSkyShips.PassMax:F0} m, never from in front");
 
+        const float clearing = DesertSkyShips.FromIsland + 25f;
+        float straight = DesertSkyShips.Yaw(0f, 1f);
+        float skirted = DesertSkyShips.Skirt(0f, -DesertSkyShips.SpawnFar, straight, 0f, 0f, clearing);
+        float clearance = DesertSkyShips.Passes(0f, -DesertSkyShips.SpawnFar, skirted, 0f, 0f);
+        float away = DesertSkyShips.Skirt(0f, -60f, straight, 0f, 0f, clearing);
+        Check("SHIP_COURSE_SKIRTS_HOME", Math.Abs(clearance - clearing) < 0.05f && DesertSkyShips.AheadZ(away) < -0.99f
+            && DesertSkyShips.Skirt(0f, -DesertSkyShips.SpawnFar, away, 0f, 0f, clearing) == away,
+            $"clears by {clearance:F1} m; steers outward from inside the circle", $"{clearing:F0} m and outward");
+
         float yaw0 = 0f, turned = yaw0;
         for (int s = 0; s < 10; s++) turned = DesertSkyShips.Turn(turned, (float)Math.PI * 0.9f, 1f);
         bool turns = Math.Abs(turned - 50f * (float)Math.PI / 180f) < 1e-3f && Math.Abs(DesertSkyShips.Turn(3.1f, -3.1f, 1f) - DesertSkyShips.Wrap(3.1f + 0.0832f)) < 0.01f;
@@ -170,5 +179,30 @@ static partial class Program
         bool high = Math.Abs(deck + DesertSkyShips.HullBottom - 30f - DesertSkyShips.Clear) < 1e-3f
             && DesertSkyShips.Settle(50f, 80f, 1f) == 50f + DesertSkyShips.Climb && DesertSkyShips.Settle(50f, 20f, 1f) == 50f - DesertSkyShips.Sink;
         Check("SHIP_KEEPS_ITS_AIR", high, $"over a top at 30 m the deck is at {deck:F1}, the belly {DesertSkyShips.Clear:F0} m over it", "rises and sinks gently");
+
+        // ---- dynamic desert wind, ship battle hull/chain shot, and pirate events (treasures, ghost galleon, flagship)
+        DesertWind.Sample(77, 14f, 0f, out float wYaw, out float calmStr);
+        DesertWind.Sample(77, 14f, 0.9f, out _, out float stormStr);
+        float tailwind = DesertWind.SailBoost(wYaw, wYaw, stormStr);
+        float headwind = DesertWind.SailBoost(wYaw + (float)Math.PI, wYaw, stormStr);
+        Check("WIND_SAIL_BOOST", stormStr > calmStr && tailwind > 0.8f && headwind < 0f && tailwind > -headwind,
+            $"tailwind +{tailwind:F2} m/s, headwind {headwind:F2} m/s", "tailwind boosts more than headwind drags, storms strengthen wind");
+
+        float hull = DesertShipBattle.StandardHullMax;
+        hull -= DesertShipBattle.HullDamageOf(DesertShipBattle.ShotKind.RoundShot) * 3f;
+        bool burning = DesertShipBattle.IsBurning(hull, DesertShipBattle.StandardHullMax) && !DesertShipBattle.IsSunk(hull);
+        hull -= DesertShipBattle.HullDamageOf(DesertShipBattle.ShotKind.RoundShot) * 2f;
+        bool sunk = DesertShipBattle.IsSunk(hull);
+        float slowed = DesertShipBattle.EffectiveShipSpeed(3f, 10f);
+        Check("SHIP_BATTLE_HULL_AND_CHAIN", burning && sunk && slowed < 2f && DesertShipBattle.EffectiveShipSpeed(3f, 0f) == 3f,
+            $"burning={burning}, sunk={sunk}, chained={slowed:F2} m/s", "round shots burn then sink; chain shots slow");
+
+        DesertWorld.Reset(101);
+        bool placed = PirateEvents.TryPlaceTreasure(0f, 0f, 55, out PirateEvents.TreasureSite site);
+        bool dry = placed && !DesertWorld.LakeAt(site.X, site.Z, out _, out _);
+        Check("PIRATE_EVENTS_TREASURE_GHOST_FLAGSHIP", dry
+            && PirateEvents.CanSpawnGhostGalleon(0.7f, 0.5f) && !PirateEvents.CanSpawnGhostGalleon(0.1f, 0.5f)
+            && PirateEvents.ShouldSpawnFlagship(3, false, false) && !PirateEvents.ShouldSpawnFlagship(2, false, false),
+            $"treasure=({site.X:F0},{site.Z:F0}) dry={dry}", "dry treasure site, night-storm ghost galleon, flagship at 3 ships");
     }
 }

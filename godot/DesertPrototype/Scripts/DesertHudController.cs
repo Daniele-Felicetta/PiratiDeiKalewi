@@ -486,9 +486,19 @@ namespace DesertPrototype
                 _markers.Add(new MapMarker(sky[i].xz, sky[i].taken ? SkyIsleTaken : SkyIsleBlue, 5.2f, MapMarkerShape.Diamond, 0f, clampToEdge: false));
             HoldSkyIslandsAtTheEdge(playerPos, all: false);
 
+            // buried treasure map X (Pirati dei Kalewi)
+            if (GetTreasurePos?.Invoke() is { } tp)
+                _markers.Add(new MapMarker(new Vector2(tp.X, tp.Z), new Color(1f, 0.25f, 0.16f), 6.2f, MapMarkerShape.Diamond, 0f, clampToEdge: true));
+
             AddEnemyMarkers(playerPos);
+            // keep corner minimap aligned with ultrawide HUD frame inset
+            Vector2 vp = GetViewport().GetVisibleRect().Size;
+            float aspect = vp.Y > 1f ? vp.X / vp.Y : 16f / 9f;
+            float inset = aspect > 1.85f ? MathF.Min((vp.X - vp.Y * (16f / 9f)) * 0.35f, 220f) : 0f;
+            Minimap?.SetFrameInset(inset);
         }
 
+        public Func<Vector3?> GetTreasurePos { get; set; }
         private int _skyMarkers;
 
         /// <summary>A sky island still to take is shown even from off the paper, held at its edge: on the corner map only
@@ -514,7 +524,7 @@ namespace DesertPrototype
         private void HandleDayRollover(int displayDay)
         {
             if (RenewsAllowances) WorldServices?.RenewFloorAllowances();
-            GameHud?.ShowBanner($"GIORNO {displayDay}", "Passata la mezzanotte: potenziamenti e rinascite tornano.");
+            GameHud?.ShowBanner($"GIORNO {displayDay}", Edition.T("Passata la mezzanotte: potenziamenti e rinascite tornano."));
         }
 
         private void HandleHitConfirmed(DesertHitEvent hit)
@@ -647,7 +657,7 @@ namespace DesertPrototype
 
         /// <summary>What the golden arrow leads to: from up high the island itself, from the sand the rope that hangs from it.</summary>
         private string HomeName(Vector3 p) =>
-            CathedralOnSand ? "cattedrale" : p.Y >= DesertIsland.FloorY - 8f ? "la tua isola" : "corda dell'isola";
+            CathedralOnSand ? Edition.T("cattedrale") : p.Y >= DesertIsland.FloorY - 8f ? "la tua isola" : "corda dell'isola";
 
         private Vector2 GetHomeXZ(Vector3 playerPos)
         {
