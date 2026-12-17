@@ -495,26 +495,38 @@ namespace DesertPrototype
             var toneEnv = _skyRig?.WorldEnvironment?.Environment;
             if (toneEnv != null)
             {
-                if (_develop == null)
+                if (FilmicGradeEffect.IsSupported)
                 {
-                    _develop = new FilmicGradeEffect();
-                    _skyRig.WorldEnvironment.Compositor = new Compositor
+                    if (_develop == null)
                     {
-                        CompositorEffects = new Godot.Collections.Array<CompositorEffect> { _develop }
-                    };
+                        _develop = new FilmicGradeEffect();
+                        _skyRig.WorldEnvironment.Compositor = new Compositor
+                        {
+                            CompositorEffects = new Godot.Collections.Array<CompositorEffect> { _develop }
+                        };
+                    }
+                    _develop.Set(stops, g.contrast, g.saturation, g.balance,
+                        new Color(g.filter.r, g.filter.g, g.filter.b).SrgbToLinear(),
+                        new Color(g.shadows.r, g.shadows.g, g.shadows.b),
+                        new Color(g.highlights.r, g.highlights.g, g.highlights.b),
+                        Mathf.Clamp(g.vignette * VignetteScale, 0f, 1f), VignetteSmoothness);
+                    toneEnv.TonemapMode = Godot.Environment.ToneMapper.Linear;
+                    toneEnv.TonemapExposure = 1f;
+                    toneEnv.GlowBloom = 0f;
+                    float over = Mathf.Pow(2f, stops) * new Color(g.bloomThreshold, 0f, 0f).SrgbToLinear().R;
+                    toneEnv.GlowHdrThreshold = Mathf.Clamp(Filmic(over), 0.6f, 0.99f);
                 }
-                _develop.Set(stops, g.contrast, g.saturation, g.balance,
-                    new Color(g.filter.r, g.filter.g, g.filter.b).SrgbToLinear(),
-                    new Color(g.shadows.r, g.shadows.g, g.shadows.b),
-                    new Color(g.highlights.r, g.highlights.g, g.highlights.b),
-                    Mathf.Clamp(g.vignette * VignetteScale, 0f, 1f), VignetteSmoothness);
-                toneEnv.TonemapMode = Godot.Environment.ToneMapper.Linear;
-                toneEnv.TonemapExposure = 1f;
+                else
+                {
+                    toneEnv.TonemapMode = Godot.Environment.ToneMapper.Aces;
+                    toneEnv.TonemapExposure = Mathf.Clamp(Mathf.Pow(2f, stops), 0.2f, 4f);
+                    toneEnv.AdjustmentEnabled = true;
+                    toneEnv.AdjustmentContrast = Mathf.Clamp(1f + g.contrast / 100f, 0.5f, 1.8f);
+                    toneEnv.AdjustmentSaturation = Mathf.Clamp(1f + g.saturation / 100f, 0.2f, 1.8f);
+                    toneEnv.GlowBloom = 0.08f;
+                    toneEnv.GlowHdrThreshold = Mathf.Clamp(g.bloomThreshold, 0.8f, 2.0f);
+                }
                 toneEnv.FogSkyAffect = 0f;                       // the sky draws its own haze
-                // Unity's bloom threshold is on the scene; Godot's glow sees the developed image, and nothing under it
-                toneEnv.GlowBloom = 0f;
-                float over = Mathf.Pow(2f, stops) * new Color(g.bloomThreshold, 0f, 0f).SrgbToLinear().R;
-                toneEnv.GlowHdrThreshold = Mathf.Clamp(Filmic(over), 0.6f, 0.99f);
                 toneEnv.BackgroundMode = Underground ? Godot.Environment.BGMode.Color : Godot.Environment.BGMode.Sky;
                 toneEnv.BackgroundColor = new Color(0.012f, 0.010f, 0.009f);
             }

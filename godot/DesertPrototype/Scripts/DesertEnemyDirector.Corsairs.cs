@@ -56,6 +56,7 @@ namespace DesertPrototype
                     rig.LightRange = Corsairs.KegLight;
                     rig.OnFuse = r => OnPlaySound?.Invoke("corsair_fuse", r.AimPoint + Vector3.Up * 0.6f, 1f, 0.9f);
                     rig.OnBlast = (r, at) => Blast(r, at, Corsairs.KegRadius, Corsairs.KegNear, Corsairs.KegFar, Corsairs.KegOnCrew, Corsairs.KegOnCrewFar, who);
+                    rig.DressVisual = vis => vis.AddChild(new CorsairGlbFx { Rig = rig, TargetVisual = vis, IsKeg = true });
                     break;
                 case EnemyBehaviorKind.Burrower:
                     rig.OnBreach = r =>
@@ -64,6 +65,7 @@ namespace DesertPrototype
                         ImpactFx.Of(this)?.SandGeyser(r.GlobalPosition, 1.1f);
                         BodyDown(r.GlobalPosition, 7f, 1.4f);
                     };
+                    rig.DressVisual = vis => vis.AddChild(new CorsairGlbFx { Rig = rig, TargetVisual = vis, IsShark = true });
                     break;
                 case EnemyBehaviorKind.Reviver:
                     rig.GetsUp = Corsairs.GetsUp;
@@ -222,6 +224,59 @@ namespace DesertPrototype
                 Roam(rig);
                 if (rig != null && !awake) rig.SetHomeBounds(new Vector2(at.X - 11f, at.Z - 11f), new Vector2(at.X + 11f, at.Z + 11f));
                 more--;
+            }
+        }
+    }
+
+    /// <summary>Lightweight runtime FX companion for Blender-rigged corsair GLBs (keg fuse sparks/light, shark sand submerge & wake).</summary>
+    internal sealed partial class CorsairGlbFx : Node3D
+    {
+        public EnemyRig Rig;
+        public Node3D TargetVisual;
+        public bool IsKeg, IsShark;
+        private OmniLight3D _fuseLight;
+        private float _fxTimer, _surfaced = 1f;
+        private bool _wasFlying;
+
+        public override void _PhysicsProcess(double delta)
+        {
+            if (Rig == null || !IsInstanceValid(Rig) || TargetVisual == null || !IsInstanceValid(TargetVisual)) return;
+            float dt = (float)delta;
+            if (IsKeg && !Rig.IsDead)
+            {
+                float fuse = Rig.FuseLeft;
+                bool lit = fuse >= 0f;
+                if (lit && _fuseLight == null)
+                {
+                    _fuseLight = new OmniLight3D { LightColor = new Color(1f, 0.52f, 0.14f), OmniRange = 3.2f, Position = new Vector3(0f, 1.85f, 0f) };
+                    AddChild(_fuseLight);
+                }
+                if (_fuseLight != null)
+                {
+                    float urgency = lit ? 1f - fuse / MathF.Max(0.01f, Rig.FuseSeconds) : 0f;
+                    _fuseLight.LightEnergy = lit ? (1.2f + 1.8f * urgency) : 0f;
+                    if (lit && (_fxTimer -= dt) <= 0f)
+                    {
+                        _fxTimer = Mathf.Lerp(0.08f, 0.04f, urgency);
+                        ImpactFx.Of(this)?.FuseSparks(Rig.GlobalPosition + Vector3.Up * 1.82f, 2 + (int)(urgency * 3f), new Color(1f, 0.58f, 0.14f));
+                    }
+                }
+            }
+            if (IsShark && !Rig.IsDead)
+            {
+                bool under = Rig.Buried || Rig.Diving;
+                _surfaced = Mathf.MoveToward(_surfaced, under ? 0f : 1f, dt * (under ? 2.5f : 5.5f));
+                TargetVisual.Position = new Vector3(0f, Mathf.Lerp(-0.42f, 0f, _surfaced), 0f);
+                float speed = new Vector2(Rig.Velocity.X, Rig.Velocity.Z).Length();
+                if (Rig.Buried && speed > 1f && (_fxTimer -= dt) <= 0f)
+                {
+                    _fxTimer = 0.22f;
+                    ImpactFx.Of(this)?.Surface(ImpactSurface.Sand, Rig.GlobalPosition + Vector3.Up * 0.06f, Vector3.Up, Vector3.Zero, 0.45f, false, out _, out _);
+                }
+                bool flying = !Rig.Buried && !Rig.Exposed && !Rig.Diving && !Rig.IsOnFloor();
+                if (_wasFlying && !flying)
+                    ImpactFx.Of(this)?.SandGeyser(Rig.GlobalPosition, 0.72f);
+                _wasFlying = flying;
             }
         }
     }

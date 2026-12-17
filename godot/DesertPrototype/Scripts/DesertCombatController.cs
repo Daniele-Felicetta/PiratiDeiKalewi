@@ -780,14 +780,19 @@ namespace DesertPrototype
             float handlingMult = Magic != null ? Magic.State.HandlingMult : 1f;
             UpdateSealAura();
 
-            // 3rd melee slot: Pirate Boarding Cutlass (key 3 on keyboard, driven per-seat by SeatInputState for split-screen & gamepad)
+            // 3rd melee slot: Pirate Boarding Cutlass (key 3 on keyboard, or cycling past slot 2 on gamepad/split-screen)
             SeatInputState seatInp = InputSource != null ? InputSource.Sample(dt) : default;
+            bool handsBusy = HandsBusy != null && HandsBusy();
+            SetRiding(GetBike?.Invoke() != null);
+            bool consumedCycleForCutlass = false;
             if (Edition.Pirate)
             {
                 bool k3 = AllowKeyboardShortcuts && Input.IsKeyPressed(Key.Key3);
-                if (k3 && !_cutlassKeyPrev && !_riding)
+                bool cycleToCutlass = !_cutlassActive && seatInp.CycleWeaponPressed && _curSlot == 1 && !handsBusy && !_riding;
+                if (((k3 && !_cutlassKeyPrev) || cycleToCutlass) && !_riding && !handsBusy)
                 {
                     _cutlassActive = !_cutlassActive;
+                    consumedCycleForCutlass = cycleToCutlass;
                     if (_cutlassActive)
                     {
                         EnsureCutlassView();
@@ -798,7 +803,7 @@ namespace DesertPrototype
                     if (_cutlassView != null && IsInstanceValid(_cutlassView)) _cutlassView.Visible = _cutlassActive;
                 }
                 _cutlassKeyPrev = k3;
-                if (_cutlassActive && (_riding || seatInp.RequestedWeaponSlot >= 0 || seatInp.CycleWeaponPressed))
+                if (_cutlassActive && (_riding || handsBusy || seatInp.RequestedWeaponSlot >= 0 || (seatInp.CycleWeaponPressed && !consumedCycleForCutlass)))
                 {
                     _cutlassActive = false;
                     IsBlockingCutlass = false;
@@ -810,10 +815,13 @@ namespace DesertPrototype
             _cutlassSinceLast += dt;
             if (_cutlassActive)
             {
-                IsBlockingCutlass = seatInp.AimHeld;
-                _cutlassView?.SetBlocking(IsBlockingCutlass);
-                if ((seatInp.FirePressed || seatInp.FireHeld) && _cutlassSwingCd <= 0f)
+                _viewRecoil.Advance(dt);
+                _bloom = Mathf.MoveToward(_bloom, 0f, d.bloomRecover * dt);
+                bool triggerSwing = (seatInp.FirePressed || seatInp.FireHeld) && _cutlassSwingCd <= 0f;
+                if (triggerSwing)
                     PerformCutlassSwing(heavy: seatInp.SprintHeld);
+                IsBlockingCutlass = seatInp.AimHeld && _cutlassSwingCd <= 0.14f;
+                _cutlassView?.SetBlocking(IsBlockingCutlass);
                 return;
             }
             IsBlockingCutlass = false;
@@ -875,11 +883,9 @@ namespace DesertPrototype
             _kickBack = Mathf.MoveToward(_kickBack, 0f, dt * 7.5f);
 
             // Process seat input
-            bool handsBusy = HandsBusy != null && HandsBusy();
             _aiming = false;
             _triggerHeld = false;
             _stow = Mathf.MoveToward(_stow, handsBusy ? 1f : 0f, dt / (handsBusy ? 0.12f : 0.2f));
-            SetRiding(GetBike?.Invoke() != null);
             // the left hand leaves the gun for a spell or a seal, as it does for the handlebar
             bool leftOnGun = !_riding && (Magic == null || Magic.GesturePhase == MagicGesturePhase.Idle);
             if (leftOnGun != _leftHandShown) ShowLeftHand(leftOnGun);
@@ -1059,6 +1065,28 @@ namespace DesertPrototype
                     OnKnifeBlow?.Invoke(e, e.IsDead);
                     hits++;
                 }
+            }
+            if (hits < maxTargets && GetSnipers?.Invoke() is { } snipers)
+            {
+                foreach (var s in snipers)
+                {
+                    if (hits >= maxTargets) break;
+                    if (!IsInstanceValid(s) || s.IsDead) continue;
+                    Vector3 to = s.AimPoint - eye;
+                    float dist = to.Length();
+                    if (dist > reach || dist < 0.05f || fwd.Dot(to / dist) < minDot) continue;
+                    s.TakeDamage(dmg);
+                    if (s.IsDead) OnCutlassKillSustain?.Invoke(CutlassRules.KillHealthSustain, CutlassRules.KillStaminaSustain);
+                    hits++;
+                }
+            }
+            World3D world = GetWorld3D();
+            if (world != null)
+            {
+                using var q = PhysicsRayQueryParameters3D.Create(eye, eye + fwd * reach);
+                var hit = world.DirectSpaceState.IntersectRay(q);
+                if (hit.Count > 0 && hit["collider"].AsGodotObject() is IShootable shootable)
+                    shootable.OnShot(hit["position"].AsVector3(), dmg);
             }
         }
 
@@ -1709,6 +1737,27 @@ namespace DesertPrototype
                 2 => Mines,
                 _ => Grenades
             };
+
+            if (_cutlassActive)
+                return new DesertHudWeapon(
+                    2,
+                    "cutlass",
+                    "Sciabola d'abbordaggio",
+                    3,
+                    0,
+                    0,
+                    0,
+                    false,
+                    0f,
+                    10f,
+                    false,
+                    IsBlockingCutlass ? "PARATA" : "LAMA",
+                    false,
+                    -1,
+                    0f,
+                    eqName,
+                    eqCount,
+                    Grenades, Lures, Mines);
 
             return new DesertHudWeapon(
                 _curSlot,

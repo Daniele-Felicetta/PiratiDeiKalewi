@@ -23,11 +23,11 @@ namespace PryingEyes.Deserto
 
         /// <summary>The stairwell: across it from -WellHalfX to WellHalfX, along it from WellZ0 to WellZ1, with a landing this
         /// long at each end; the flights go down along it side by side, one on each half, turning at the landings.</summary>
-        public const float WellHalfX = 1.8f, WellZ0 = 2.6f, WellZ1 = 9.8f, Landing = 1.6f;
+        public const float WellHalfX = 2.1f, WellZ0 = 2.2f, WellZ1 = 10.2f, Landing = 1.7f;
         /// <summary>The flights from the deck to the gun deck; the hold opens off the landing at the end of the second.</summary>
-        public const int Flights = 6, HoldLevel = 2;
+        public const int Flights = 4, HoldLevel = 2;
         /// <summary>The cut bottom of the rock over the hull, and the gun deck (y).</summary>
-        public const float Sole = -10.5f, GunDeck = -13.6f;
+        public const float Sole = -7.4f, GunDeck = -10.4f;
         /// <summary>The height of one flight (m).</summary>
         public static float Rise => -GunDeck / Flights;
         /// <summary>The height of a level of the stairwell (y): 0 the deck, <see cref="Flights"/> the gun deck.</summary>
@@ -46,14 +46,14 @@ namespace PryingEyes.Deserto
 
         /// <summary>The hold: across from -HoldHalfX to HoldHalfX, along from HoldZ0 to the well; its floor is the hold
         /// level's, its ceiling this high over it; the rock is at least <see cref="Keel"/> thick under its floor.</summary>
-        public const float HoldHalfX = 6f, HoldZ0 = -6.6f, HoldHigh = 3.3f, Keel = 1.2f;
+        public const float HoldHalfX = 6f, HoldZ0 = -6.6f, HoldHigh = 3.2f, Keel = 1.0f;
         public static float HoldFloor => LevelY(HoldLevel);
         public static float HoldCeiling => HoldFloor + HoldHigh;
 
         /// <summary>The hull under the rock: its deck (the gun deck) across from -HullHalfX to HullHalfX and along from
         /// HullZ0 to HullZ1, with a bow that comes to a point <see cref="Prow"/> beyond, bulwarks this high and a belly this deep
         /// under the deck.</summary>
-        public const float HullHalfX = 3.8f, HullZ0 = -11f, HullZ1 = 13.5f, Prow = 3.5f, Bulwark = 1.0f, Belly = 2.6f;
+        public const float HullHalfX = 4.0f, HullZ0 = -11f, HullZ1 = 13.5f, Prow = 3.5f, Bulwark = 1.0f, Belly = 2.6f;
         /// <summary>The least room between the gun deck and the rock over it (m).</summary>
         public static float Headroom => Sole - GunDeck;
 
@@ -101,10 +101,10 @@ namespace PryingEyes.Deserto
         /// <summary>How many haul it, and how fast each of them makes it go (m/s): six together go slower than a run, so a
         /// captain on foot always outruns a ship.</summary>
         public const int Haulers = 6;
-        public const float PerHauler = 0.48f;
+        public const float PerHauler = 0.58f;
         public static float Speed(int hauling) => Math.Max(0, Math.Min(Haulers, hauling)) * PerHauler;
         /// <summary>How fast its speed changes (m/s²).</summary>
-        public const float Speeding = 0.25f;
+        public const float Speeding = 0.35f;
 
         /// <summary>Where hauler <paramref name="k"/> walks, in the ship's frame on the flat (x across, z along: ahead is
         /// negative), when the deck is <paramref name="high"/> metres over the sand: so far ahead of the bow that his rope

@@ -285,6 +285,7 @@ namespace GodotKit
             {
                 _hookT = HarpoonWindup;
                 vel.X = vel.Z = 0f;
+                _clips?.Play("attacco");
                 OnHarpoonAim?.Invoke(this);
                 return true;
             }
@@ -324,6 +325,7 @@ namespace GodotKit
             if (_hookCd <= 0f && dist > 3.5f && MathF.Abs(toTarget.Y) < 8f)
             {
                 Throw();
+                _clips?.Play("attacco");
                 vel.X = vel.Z = 0f;
                 return true;
             }

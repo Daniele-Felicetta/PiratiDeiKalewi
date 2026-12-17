@@ -47,6 +47,7 @@ namespace GodotKit
         public float Lod0Radius { get; set; } = 150f;
         public float Lod1Radius { get; set; } = 380f;
         public float Lod2Radius { get; set; } = 740f;
+        public float ScatterRadius { get; set; } = float.MaxValue;
         public float Hysteresis { get; set; } = 70f;
         public float Lod0Step { get; set; } = 2f;
         public float Lod1Step { get; set; } = 4f;
@@ -61,6 +62,8 @@ namespace GodotKit
 
         public Func<int, int, float, ChunkMeshPayload> BuildChunkData { get; set; }
         public Action<int, int> OnChunkVisible { get; set; }
+        /// <summary>Like OnChunkVisible, bounded by ScatterRadius and told whether the square is within collision range (LOD0).</summary>
+        public Action<int, int, bool> OnChunkScatter { get; set; }
         /// <summary>A square that was wanted is no longer (out of every viewer's reach): what was put on it can go.</summary>
         public Action<int, int> OnChunkGone { get; set; }
 
@@ -71,6 +74,7 @@ namespace GodotKit
         private readonly HashSet<(int cx, int cz, float step, bool hasCol)> _inFlight = new();
         private readonly ConcurrentQueue<CompletedChunk> _completed = new();
         private HashSet<(int cx, int cz)> _wanted = new();
+        private HashSet<(int cx, int cz)> _scatterWanted = new();
         private (int cx, int cz) _lastCenter = (int.MinValue, int.MinValue);
         private long _lastViewers;
 
@@ -169,7 +173,23 @@ namespace GodotKit
         {
             int maxR = Mathf.CeilToInt((Lod2Radius + Hysteresis) / ChunkSize);
             var nextWanted = new HashSet<(int cx, int cz)>();
+            var nextScatter = new HashSet<(int cx, int cz)>();
             var requests = new List<(float dist, int cx, int cz, float step, bool hasCol, int lod)>();
+
+            void NotifyScatter(int cx, int cz, float dView, float dOther, bool wantSolid)
+            {
+                if (OnChunkScatter != null)
+                {
+                    bool inRange = dView <= ScatterRadius || dOther <= Lod0Radius + Hysteresis
+                        || (_scatterWanted.Contains((cx, cz)) && dView <= ScatterRadius + Hysteresis);
+                    if (inRange && nextScatter.Add((cx, cz)))
+                        OnChunkScatter(cx, cz, wantSolid);
+                }
+                else
+                {
+                    OnChunkVisible?.Invoke(cx, cz);
+                }
+            }
 
             void Consider(int cx, int cz, float dView, float dOther)
             {
@@ -188,7 +208,7 @@ namespace GodotKit
                     if (keep)
                     {
                         nextWanted.Add((cx, cz));
-                        OnChunkVisible?.Invoke(cx, cz);
+                        NotifyScatter(cx, cz, dView, dOther, existing.lod == 0);
                         return;
                     }
                 }
@@ -196,7 +216,7 @@ namespace GodotKit
                 if (wantLod == -1) return;
                 if (!nextWanted.Add((cx, cz))) return;
 
-                OnChunkVisible?.Invoke(cx, cz);
+                NotifyScatter(cx, cz, dView, dOther, wantLod == 0);
 
                 float step = StepForLod(wantLod);
                 bool needCol = wantLod == 0;
@@ -254,9 +274,20 @@ namespace GodotKit
             }
 
             if (OnChunkGone != null)
-                foreach (var (cx, cz) in _wanted)
-                    if (!nextWanted.Contains((cx, cz))) OnChunkGone(cx, cz);
+            {
+                if (OnChunkScatter != null)
+                {
+                    foreach (var (cx, cz) in _scatterWanted)
+                        if (!nextScatter.Contains((cx, cz))) OnChunkGone(cx, cz);
+                }
+                else
+                {
+                    foreach (var (cx, cz) in _wanted)
+                        if (!nextWanted.Contains((cx, cz))) OnChunkGone(cx, cz);
+                }
+            }
             _wanted = nextWanted;
+            _scatterWanted = nextScatter;
 
             var toRemove = new List<(int cx, int cz)>();
             foreach (var kv in _active)

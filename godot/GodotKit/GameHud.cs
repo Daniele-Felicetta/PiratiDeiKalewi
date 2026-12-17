@@ -1250,13 +1250,28 @@ namespace GodotKit
             float a = FadeAlpha(_bannerTimer, BannerDuration) * (1f - _scoreboardAlpha);
             if (a <= 0.01f) return;
 
+            string line1 = _bannerSub, line2 = "";
+            if (!string.IsNullOrEmpty(_bannerSub) && _bannerSub.Length > 72)
+            {
+                int mid = _bannerSub.Length / 2;
+                int split = _bannerSub.LastIndexOf(' ', Math.Min(_bannerSub.Length - 1, mid + 14));
+                if (split < 20) split = _bannerSub.IndexOf(' ', Math.Max(0, mid - 14));
+                if (split > 0 && split < _bannerSub.Length - 1)
+                {
+                    line1 = _bannerSub.Substring(0, split).TrimEnd();
+                    line2 = _bannerSub.Substring(split + 1).TrimStart();
+                }
+            }
+            bool twoLines = !string.IsNullOrEmpty(line2);
             float bandAlpha = a * Mathf.Lerp(0.32f, 0.78f, _glare);
-            DrawRect(new Rect2(centerX - 420f, 92f, 840f, 114f), new Color(0.03f, 0.025f, 0.02f, bandAlpha));
-            DrawShadowText(new Vector2(centerX - 480f, 144f), _bannerTitle, HorizontalAlignment.Center, 960f, 44, new Color(Ink.R, Ink.G, Ink.B, a));
-            if (!string.IsNullOrEmpty(_bannerSub))
+            DrawRect(new Rect2(centerX - 430f, 92f, 860f, twoLines ? 132f : 112f), new Color(0.03f, 0.025f, 0.02f, bandAlpha));
+            DrawShadowText(new Vector2(centerX - 420f, 142f), _bannerTitle, HorizontalAlignment.Center, 840f, 42, new Color(Ink.R, Ink.G, Ink.B, a));
+            if (!string.IsNullOrEmpty(line1))
             {
                 Color subC = Dim.Lerp(Ink, _glare);
-                DrawShadowText(new Vector2(centerX - 480f, 182f), _bannerSub, HorizontalAlignment.Center, 960f, 18, new Color(subC.R, subC.G, subC.B, a));
+                DrawShadowText(new Vector2(centerX - 410f, 178f), line1, HorizontalAlignment.Center, 820f, 17, new Color(subC.R, subC.G, subC.B, a));
+                if (twoLines)
+                    DrawShadowText(new Vector2(centerX - 410f, 200f), line2, HorizontalAlignment.Center, 820f, 17, new Color(subC.R, subC.G, subC.B, a));
             }
         }
 

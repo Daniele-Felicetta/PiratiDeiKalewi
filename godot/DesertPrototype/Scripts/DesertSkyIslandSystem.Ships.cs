@@ -37,6 +37,19 @@ namespace DesertPrototype
         private const float ShipNear = 170f, ShipStay = 260f, ShipBelow = 95f, HaulerNear = 125f, HaulerFar = 165f;
         private const float ShipPassingClearance = 82f, HomeClearance = S.FromIsland + 25f;
         private readonly List<SkyShip> _ships = new();
+        private readonly List<Node3D> _wreckSalvage = new();
+        private readonly List<(Vector2 xz, ScrignoChestNode chest, CpuParticles3D smoke)> _wreckBeacons = new();
+        public IEnumerable<Vector2> ActiveWrecks
+        {
+            get
+            {
+                for (int i = _wreckBeacons.Count - 1; i >= 0; i--)
+                {
+                    if (!IsInstanceValid(_wreckBeacons[i].chest)) _wreckBeacons.RemoveAt(i);
+                    else yield return _wreckBeacons[i].xz;
+                }
+            }
+        }
         private readonly List<Site> _shipSites = new(16);
         private readonly HashSet<int> _toldOfShips = new();
         private readonly Random _shipRng = new();
@@ -69,8 +82,9 @@ namespace DesertPrototype
             public float ChaseFor, RestFor, BoardIn = 10f, Life, CreakIn = 4f;
             public float HullHealth = DesertShipBattle.StandardHullMax;
             public float MaxHullHealth = DesertShipBattle.StandardHullMax;
+            public float HullScale = 1f;
             public float ChainSlowTimer = 0f;
-            public bool IsGhost, IsFlagship, Sinking;
+            public bool IsGhost, IsFlagship, Sinking, BurningFxActive;
             public bool DetailedRopes;
             public int Boarded;
             public DesertTarget Hunted;
@@ -109,7 +123,10 @@ namespace DesertPrototype
             public override float RopeLength => RopeLen;
             public override float RopeDeckHands => S.RopeTop - HandsAboveFeet;
             public override Vector3 LandingWorldPos => WorldOf(new Vector3(0f, S.GunDeck + 0.05f, S.LandingZ));
-            protected override float RopeDrag => Speed * 4f;
+            protected override float RopeDrag => Speed * 3.2f;
+            protected override float RopeAimRadius => 1.25f;
+            protected override float RopeAimSlope => 0.055f;
+            public CpuParticles3D WakeFx;
         }
 
         // ------------------------------------------------------------------ coming and going
@@ -166,6 +183,10 @@ namespace DesertPrototype
         private void ResetShips()
         {
             foreach (SkyShip ship in _ships.ToArray()) SinkShip(ship);
+            foreach (Node3D salvage in _wreckSalvage)
+                if (IsInstanceValid(salvage)) salvage.QueueFree();
+            _wreckSalvage.Clear();
+            _wreckBeacons.Clear();
             _shipIn = S.FirstAfter;
             _toldOfShips.Clear();
             _shipsWonInRun = 0;
@@ -217,7 +238,8 @@ namespace DesertPrototype
                         spawned.IsFlagship = true;
                         spawned.MaxHullHealth = DesertShipBattle.FlagshipHullMax;
                         spawned.HullHealth = DesertShipBattle.FlagshipHullMax;
-                        spawned.Scale = Vector3.One * PirateEvents.FlagshipScale;
+                        spawned.HullScale = PirateEvents.FlagshipScale;
+                        spawned.Scale = Vector3.One * spawned.HullScale;
                         spawned.Plan.name = "L'Ammiraglia del Commodoro";
                         spawned.TintLamps(new Color(1f, 0.24f, 0.14f));
                         OnBanner?.Invoke(0, "L'AMMIRAGLIA DEL COMMODORO", "Un colosso corazzato solca le dune: abbattilo o conquistalo per il trofeo!");
@@ -268,6 +290,7 @@ namespace DesertPrototype
                 ship.Deck += drop;
                 ship.Plan.floor = ship.Deck;
                 ship.Rotation = new Vector3(ship.Rotation.X, ship.Yaw, ship.Rotation.Z + 0.38f * dt);
+                ship.Scale = Vector3.One * ship.HullScale;
                 ship.GlobalPosition = new Vector3(at.X, ship.Deck - DesertIsland.DeckY, at.Z);
                 if (GetPlayers?.Invoke() is { } sinkPlayers)
                     foreach (Node3D body in sinkPlayers)
@@ -276,9 +299,13 @@ namespace DesertPrototype
                             Vector3 local = was.AffineInverse() * pr.GlobalPosition;
                             if (S.Aboard(ship.Plan, local.X, local.Y, local.Z, 1.5f)) pr.CarryBy(new Vector3(0f, drop, 0f));
                         }
-                if (ship.Deck <= DesertWorld.Height(at.X, at.Z) + 4f)
+                float groundY = DesertWorld.Height(at.X, at.Z);
+                if (ship.Deck <= groundY + 4f)
                 {
-                    ImpactFx.Of(this)?.Blast(ship.GlobalPosition, 12f, new Color(1f, 0.45f, 0.12f));
+                    Vector3 crashAt = new(at.X, groundY, at.Z);
+                    ImpactFx.Of(this)?.Blast(crashAt + Vector3.Up * 2f, 14f, new Color(1f, 0.45f, 0.12f));
+                    Enemies?.OnPlaySound?.Invoke("blast", crashAt, 1f, 0.55f);
+                    DropWreckSalvage(ship, crashAt);
                     SinkShip(ship);
                 }
                 return;
@@ -333,7 +360,8 @@ namespace DesertPrototype
             ship.Speed = DesertShipBattle.EffectiveShipSpeed(ship.HaulSpeed + windBoost, ship.ChainSlowTimer);
             ship.Deck = S.Settle(ship.Deck, ship.WantDeck, dt);
             var now = new Vector3(at.X + S.AheadX(ship.Yaw) * ship.Speed * dt, ship.Deck - DesertIsland.DeckY, at.Z + S.AheadZ(ship.Yaw) * ship.Speed * dt);
-            var moved = new Transform3D(new Basis(Vector3.Up, ship.Yaw), now);
+            var basis = new Basis(Vector3.Up, ship.Yaw).Scaled(Vector3.One * ship.HullScale);
+            var moved = new Transform3D(basis, now);
             ship.GlobalTransform = moved;
             Transform3D move = moved * was.AffineInverse();
 
@@ -541,7 +569,7 @@ namespace DesertPrototype
                 if (who.Standing() && on && ship.Greeted.Add(who.Seat))
                     OnBanner?.Invoke(who.Seat, ship.Plan.name.ToUpperInvariant(), IsTaken(ship.Plan) ? "È già tua."
                         : $"La nave di {ship.Captain}. Falli fuori tutti, dal ponte giù fino ai cannoni, e la nave è tua.");
-                if (who.IsStanding && !on && flat < quarryFar)
+                if (who.IsStanding && !on && flat < quarryFar && p.Y - ship.Deck <= 60f)
                 {
                     quarryFar = flat;
                     quarry = who;
@@ -552,7 +580,7 @@ namespace DesertPrototype
                 SinkShip(ship);
                 return;
             }
-            if (ship.IsGhost && !IsTaken(ship.Plan) && GetSkyWeather?.Invoke() is { } w && w.night < 0.25f)
+            if (ship.IsGhost && !IsTaken(ship.Plan) && !aboard && GetSkyWeather?.Invoke() is { } w && w.night < 0.25f)
             {
                 OnBanner?.Invoke(0, "LA GALEA SVANISCE ALL'ALBA", "La tempesta è passata e la nave è tornata nella foschia.");
                 SinkShip(ship);
@@ -560,6 +588,12 @@ namespace DesertPrototype
             }
 
             ship.DetailedRopes = nearest < ShipStay || aboard;
+            if (ship.WakeFx != null && IsInstanceValid(ship.WakeFx))
+            {
+                bool showWake = ship.DetailedRopes && !ship.Sinking;
+                ship.WakeFx.Emitting = showWake;
+                ship.WakeFx.Visible = showWake;
+            }
             DesertWorld.SitesNear(at.X + S.AheadX(ship.Yaw) * 90f, at.Z + S.AheadZ(ship.Yaw) * 90f, S.DetourReach, _shipSites);
             ship.Turning = S.Detour(at.X, at.Z, ship.Yaw, _shipSites);
             ship.WantDeck = WantDeckOf(ship);
@@ -591,6 +625,9 @@ namespace DesertPrototype
             else if (!taken)
             {
                 ship.Left = Enemies.GuardsLeft(Unit(plan), ship.Deck + S.GunDeck - 8f);
+                foreach (EnemyRig rig in Enemies.GuardsOf(Unit(plan)))
+                    if (rig.Behavior == EnemyBehaviorKind.Lobber)
+                        rig.LobRange = aboard ? 24f : 0f;
                 if (ship.Left == 0) ConquerShip(ship);
                 else Raid(ship);
             }
@@ -601,14 +638,98 @@ namespace DesertPrototype
         /// <summary>Applies cannon or hold-barrel damage to a ship's hull. Returns true if the ship is sunk.</summary>
         public bool HitShipHull(SkyShip ship, float damage, bool chainShot)
         {
-            if (ship == null || !IsInstanceValid(ship) || damage <= 0f) return false;
+            if (ship == null || !IsInstanceValid(ship) || ship.Sinking || damage <= 0f) return false;
             if (chainShot) ship.ChainSlowTimer = MathF.Max(ship.ChainSlowTimer, DesertShipBattle.ChainSlowDuration);
             ship.HullHealth = MathF.Max(0f, ship.HullHealth - damage);
+            if (!ship.BurningFxActive && DesertShipBattle.IsBurning(ship.HullHealth, ship.MaxHullHealth))
+                StartBurningFx(ship);
             if (!DesertShipBattle.IsSunk(ship.HullHealth)) return false;
-            // sunk: mark taken so its hold loot & rewards are granted, then sink into the dunes
-            if (!IsTaken(ship.Plan)) ConquerShip(ship);
+            // sunk: award doubloons and mark taken, then sink into the dunes where wreck salvage drops
+            if (!IsTaken(ship.Plan)) ConquerShip(ship, dropInHold: false);
             ship.Sinking = true;
+            if (Enemies != null)
+                foreach (DesertTarget who in Enemies.Party)
+                    if (who.Position().DistanceTo(ship.GlobalPosition) < 320f)
+                        OnBanner?.Invoke(who.Seat, $"{ship.Plan.name.ToUpperInvariant()} AFFONDA!",
+                            "Lo scafo cede! Il carico e lo scrigno cadranno sulla sabbia tra i rottami.");
             return true;
+        }
+
+        private void StartBurningFx(SkyShip ship)
+        {
+            ship.BurningFxActive = true;
+            LoadGunLooks();
+            Vector3 at = new(0f, S.GunDeck + 1.4f, -2f);
+            CpuParticles3D smoke = Puffs("HullSmoke", _smokeMat, 28, 3.2f, 2.2f, 4.8f, oneShot: false);
+            smoke.Position = at;
+            smoke.LocalCoords = false;
+            smoke.InitialVelocityMin = 1.6f;
+            smoke.InitialVelocityMax = 3.6f;
+            smoke.Emitting = true;
+            ship.AddChild(smoke);
+
+            CpuParticles3D fire = Puffs("HullFire", _sparkMat, 24, 1.1f, 1.4f, 2.2f, oneShot: false);
+            fire.Position = at;
+            fire.LocalCoords = false;
+            fire.InitialVelocityMin = 2.0f;
+            fire.InitialVelocityMax = 4.5f;
+            fire.Emitting = true;
+            ship.AddChild(fire);
+
+            ship.Lamp(at + Vector3.Up * 1.2f, new Color(1f, 0.42f, 0.12f), 26f, 2.8f, 4.2f, 0.35f);
+        }
+
+        /// <summary>Spawns salvageable chest, hold cargo, and a visible smoke beacon on the sand where a sunk ship crashed.</summary>
+        private void DropWreckSalvage(SkyShip ship, Vector3 crashAt)
+        {
+            Isle plan = ship.Plan;
+            long chestMem = Memory(plan, ChestSlot);
+            if (!DesertMode.Taken.Contains(chestMem))
+            {
+                Vector3 chestAt = new(crashAt.X, DesertWorld.Height(crashAt.X, crashAt.Z), crashAt.Z);
+                ScrignoChestNode chest = ScrignoChestNode.Build(this, chestAt, ship.Yaw * 180f / Mathf.Pi, 0, S.ChestGrade, true);
+                chest.Depth = S.ChestGrade;
+                LoadGunLooks();
+                CpuParticles3D smoke = Puffs("WreckSmoke", _smokeMat, 26, 6.5f, 2.8f, 6.5f, oneShot: false);
+                smoke.GlobalPosition = chestAt + Vector3.Up * 0.8f;
+                smoke.LocalCoords = false;
+                smoke.Gravity = new Vector3(0f, 1.8f, 0f);
+                smoke.InitialVelocityMin = 2.4f;
+                smoke.InitialVelocityMax = 4.6f;
+                smoke.Emitting = true;
+                AddChild(smoke);
+                _wreckSalvage.Add(smoke);
+                var beacon = (new Vector2(chestAt.X, chestAt.Z), chest, smoke);
+                _wreckBeacons.Add(beacon);
+                chest.OnSpent = () =>
+                {
+                    DesertMode.Taken.Add(chestMem);
+                    if (IsInstanceValid(smoke)) smoke.Emitting = false;
+                    _wreckBeacons.Remove(beacon);
+                };
+                _wreckSalvage.Add(chest);
+            }
+            var hold = S.Hold(ship.Serial);
+            for (int i = 0; i < hold.Length; i++)
+            {
+                var (id, amount) = hold[i];
+                long memory = Memory(plan, HoldSlot + i);
+                if (DesertMode.Taken.Contains(memory)) continue;
+                float ang = i * Mathf.Tau / hold.Length + 0.5f;
+                float rx = crashAt.X + MathF.Cos(ang) * 3.2f, rz = crashAt.Z + MathF.Sin(ang) * 3.2f;
+                Vector3 at = new(rx, DesertWorld.Height(rx, rz) + 0.55f, rz);
+                RisorsaDef def = Risorse.Of(id);
+                string label = def != null ? $"{amount} {def.nome}" : id;
+                Color glow = def != null ? new Color(def.r, def.g, def.b) : new Color(0.95f, 0.8f, 0.32f);
+                PickupRig pickup = Enemies?.SpawnPickup(at, label, PickupVisualKind.Relic, glow, 0f, who =>
+                {
+                    DesertMode.Taken.Add(memory);
+                    WorldServices?.DepositResource(id, amount);
+                    Enemies.OnToast?.Invoke(who, $"+{label}: recuperato dal relitto");
+                    Enemies.OnPlaySound?.Invoke("pickup_relic", at, 0.8f, 1f);
+                });
+                if (pickup != null) _wreckSalvage.Add(pickup);
+            }
         }
 
         private void ManShip(SkyShip ship)
@@ -653,6 +774,7 @@ namespace DesertPrototype
         /// <summary>Where a bomb thrown from the deck at someone below leaves from: over the rail on their side.</summary>
         private static Vector3 RailPoint(SkyShip ship, Vector3 hand, Vector3 feet)
         {
+            if (ship.IsOnDeck(feet)) return hand;
             Vector3 local = ship.LocalOf(hand), to = ship.LocalOf(feet) - local;
             to.Y = 0f;
             if (to.LengthSquared() < 4f || local.Y < -1f) return hand;
@@ -697,15 +819,16 @@ namespace DesertPrototype
                 if (wait <= 0f && new Vector2(feet.X - r.X, feet.Z - r.Z).Length() < 45f && r.Y - feet.Y > 5f)
                 {
                     rig.WakeUp();
-                    if (rig.Throw()) wait = 4.5f + (float)_shipRng.NextDouble() * 2.5f;
+                    if (rig.Throw()) wait = 6.5f + (float)_shipRng.NextDouble() * 3.0f;
                 }
                 ship.Throws[rig] = wait;
             }
 
             ship.BoardIn -= 0.25f;
-            if (ship.BoardIn > 0f || ship.Boarded >= 6 || best > 30f) return;
-            ship.BoardIn = 22f + (float)_shipRng.NextDouble() * 10f;
-            int count = ship.Boarded == 5 ? 1 : 2;
+            int fightingHaulers = ship.HaulersAlive - ship.Hauling;
+            if (ship.BoardIn > 0f || ship.Boarded >= 4 || best > 30f || fightingHaulers >= 3) return;
+            ship.BoardIn = 28f + (float)_shipRng.NextDouble() * 12f;
+            int count = ship.Boarded == 3 ? 1 : 2;
             for (int i = 0; i < count; i++)
             {
                 float side = (i + ship.Boarded) % 2 == 0 ? -1f : 1f;
@@ -715,7 +838,7 @@ namespace DesertPrototype
             Enemies.OnPlaySound?.Invoke("whistle", hull, 1f, 0.8f);
         }
 
-        private void ConquerShip(SkyShip ship)
+        private void ConquerShip(SkyShip ship, bool dropInHold = true)
         {
             Isle plan = ship.Plan;
             DesertMode.Taken.Add(Memory(plan, TakenSlot));
@@ -723,12 +846,13 @@ namespace DesertPrototype
             if (ship.IsFlagship) { _flagshipActive = false; _flagshipDefeated = true; }
             int coins = ship.IsFlagship ? PirateEvents.FlagshipDoubloons : ship.IsGhost ? (int)(S.Coins * PirateEvents.GhostLootMultiplier) : S.Coins;
             WorldServices?.DepositOboli(coins);
-            ShipLoot(ship);
+            if (dropInHold) ShipLoot(ship);
             OnShipWon?.Invoke(ship);
-            foreach (DesertTarget who in Enemies.Party)
-                if (who.Position().DistanceTo(ship.GlobalPosition) < 90f)
-                    OnBanner?.Invoke(who.Seat, $"{plan.name.ToUpperInvariant()} È TUA",
-                        $"La ciurma di {ship.Captain} non c'è più: {coins} dobloni nella stiva. Lo scrigno e il carico nella stiva ora sono tuoi.");
+            if (dropInHold)
+                foreach (DesertTarget who in Enemies.Party)
+                    if (who.Position().DistanceTo(ship.GlobalPosition) < 90f)
+                        OnBanner?.Invoke(who.Seat, $"{plan.name.ToUpperInvariant()} È TUA",
+                            $"La ciurma di {ship.Captain} non c'è più: {coins} dobloni nella stiva. Lo scrigno e il carico nella stiva ora sono tuoi.");
         }
 
         /// <summary>The chest in the hold, shut until the ship is taken.</summary>

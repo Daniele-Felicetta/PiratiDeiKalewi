@@ -88,6 +88,7 @@ namespace DesertPrototype
                 foreach (IslandCannonNode cannon in _island.Cannons)
                 {
                     if (!IsInstanceValid(cannon) || cannon.GlobalPosition.DistanceTo(pPos) > 3.2f) continue;
+                    cannon.PreviewAim(lookDir);
                     if (s.Input.LastSample.ReloadPressed) cannon.ToggleAmmo();
                     action = () => cannon.TryFire(lookDir);
                     return $"[F] {cannon.Prompt()}  ·  [R] cambia munizione";
@@ -144,7 +145,7 @@ namespace DesertPrototype
                 {
                     nearest.Notice();
                     action = () => BuyOrAmmoFromWallPanel(s, nearest);
-                    return $"[F] {nearest.GetPrompt(s.Combat.Owns(FindWeaponIndex(nearest.WeaponId)), _worldRouter.RunPoints)}";
+                    return $"[F] {nearest.GetPrompt(s.Combat.Owns(FindWeaponIndex(nearest.WeaponId)), _worldRouter.RunPoints, CaptainDiscount)}";
                 }
 
                 if (_cathedralWorks.FindHubThing(eyePos) is { } thing)
@@ -274,7 +275,7 @@ namespace DesertPrototype
             {
                 board.Notice();
                 bestNode = board;
-                prompt = $"[F] {board.GetPrompt(s.Combat.Owns(FindWeaponIndex(board.WeaponId)), _worldRouter.RunPoints)}";
+                prompt = $"[F] {board.GetPrompt(s.Combat.Owns(FindWeaponIndex(board.WeaponId)), _worldRouter.RunPoints, CaptainDiscount)}";
             }
             return bestNode != null;
         }
@@ -341,9 +342,11 @@ namespace DesertPrototype
         private void BuyOrAmmoFromWallPanel(Seat s, WallBuyPanelNode wb)
         {
             int idx = FindWeaponIndex(wb.WeaponId);
-            if (!wb.TryBuy(_worldRouter, s.Combat.Owns(idx), out bool ammo))
+            float disc = CaptainDiscount;
+            if (!wb.TryBuy(_worldRouter, s.Combat.Owns(idx), out bool ammo, disc))
             {
-                Toast(s, ammo ? $"Servono {wb.AmmoPrice} punti per le munizioni." : $"Servono {wb.Price} punti.");
+                int need = ammo ? WallBuyPanelNode.Discounted(wb.AmmoPrice, disc) : WallBuyPanelNode.Discounted(wb.Price, disc);
+                Toast(s, ammo ? $"Servono {need} punti per le munizioni." : $"Servono {need} punti.");
                 return;
             }
             s.Combat.Equip(idx, full: true);   // a gun you already carry is simply refilled

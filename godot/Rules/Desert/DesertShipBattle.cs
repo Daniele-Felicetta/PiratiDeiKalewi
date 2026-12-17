@@ -15,10 +15,10 @@ namespace PryingEyes.Deserto
         public const float FlagshipHullMax = 850f;
         public const float BurningThreshold = 0.35f;
 
-        public const float CannonReload = 3.2f;
-        public const float RoundShotSpeed = 88f;
-        public const float ChainShotSpeed = 74f;
-        public const float CannonGravity = 9.8f;
+        public const float CannonReload = 2.6f;
+        public const float RoundShotSpeed = 110f;
+        public const float ChainShotSpeed = 95f;
+        public const float CannonGravity = 7.5f;
 
         public const float RoundShotHullDamage = 95f;
         public const float ChainShotHullDamage = 35f;

@@ -121,9 +121,9 @@ namespace DesertPrototype
                          + $"its broadside struck after {framesHeld / (float)perSecond:F1} s, it carried the player, stopped without haulers, was taken and went");
 
                 player.Teleport(spot);
-                for (int i = 0; i < 10 && _skyIslands.Ships.Count < 4; i++) _skyIslands.TrySpawnShip();
+                for (int i = 0; i < 10 && _skyIslands.Ships.Count < S.MostAtOnce; i++) _skyIslands.TrySpawnShip();
                 DesertSkyIslandSystem.SkyShip[] fleet = _skyIslands.Ships.ToArray();
-                Require(fleet.Length >= 4, $"Only {fleet.Length} ships found room on the approach ring");
+                Require(fleet.Length >= S.MostAtOnce, $"Only {fleet.Length} ships found room on the approach ring");
                 foreach (var vessel in fleet)
                 {
                     Vector3 pos = vessel.GlobalPosition;

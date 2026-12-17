@@ -13,7 +13,7 @@ config_version=5
 config/name="DesertPrototype"
 config/name.pirati="Pirati dei Kalewi"
 run/main_scene="res://Main.tscn"
-config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/features=PackedStringArray("4.7", "C#", "Mobile")
 
 [dotnet]
 
@@ -25,7 +25,10 @@ project/assembly_name="DesertPrototype"
 
 [rendering]
 
+renderer/rendering_method="mobile"
 ; Lambert as in the source game: Burley brightened rough surfaces seen at a grazing angle
 shading/overrides/force_lambert_over_burley=true
 ; the cameras are mirrored (see GodotKit/Handedness.cs): this culling assumes they are not, and drops the casters
 lights_and_shadows/tighter_shadow_caster_culling=false
+; rooms keep at most three shadowed lamps: 2048 saves 48 MB of VRAM on 8 GB integrated-GPU laptops
+lights_and_shadows/positional_shadow/atlas_size=2048

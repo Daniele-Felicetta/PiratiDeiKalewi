@@ -177,7 +177,7 @@ class GodotToolchainTests(unittest.TestCase):
                 self.assertEqual(godot_kit.cmd_fix_imports(assets), 0)
             self.assertEqual(out.getvalue().split(), "import settings written: 1 import settings written: 0".split())
             written = (assets / "Models/a_normal.png.import").read_text(encoding="utf-8")
-            self.assertIn("process/size_limit=1024", written)
+            self.assertIn("process/size_limit=512", written)
             self.assertIn("compress/normal_map=1", written)
             self.assertEqual((assets / "Models/chosen.png.import").read_text(encoding="utf-8"), "compress/mode=2\n")
             self.assertFalse((assets / "Armi/reticle.png.import").exists())

@@ -23,6 +23,10 @@ namespace GodotKit
         // replaced whole by Set() on the main thread, read on the render thread
         private volatile float[] _push;
 
+        /// <summary>Compute-shader grading requires Forward+ (Mobile's colour buffer lacks TEXTURE_USAGE_STORAGE_BIT).</summary>
+        public static bool IsSupported =>
+            string.Equals(RenderingServer.GetCurrentRenderingMethod(), "forward_plus", StringComparison.OrdinalIgnoreCase);
+
         public FilmicGradeEffect() : this("res://Shaders/filmic_grade.glsl") { }
 
         public FilmicGradeEffect(string shaderPath)
@@ -31,6 +35,11 @@ namespace GodotKit
             EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;
             AccessResolvedColor = true;
             Set(0f, 0f, 0f, 0f, Colors.White, new Color(0.5f, 0.5f, 0.5f), new Color(0.5f, 0.5f, 0.5f), 0f, 0.4f);
+            if (!IsSupported)
+            {
+                Enabled = false;
+                return;
+            }
             RenderingServer.CallOnRenderThread(Callable.From(Build));
         }
 

@@ -173,6 +173,12 @@ namespace DesertPrototype
                     }
                     else if (aimed && gun.Cooldown <= 0f && target != null)
                     {
+                        // stagger broadside shots on a ship so two swivel guns do not hit on the same frame
+                        bool anotherLit = false;
+                        if (isle is SkyShip)
+                            foreach (SkyGun other in isle.Cannons)
+                                if (other != gun && other.Fuse > 0.45f) { anotherLit = true; break; }
+                        if (anotherLit) { gun.Animate(dt); continue; }
                         gun.Light();
                         Enemies.OnPlaySound?.Invoke("magia_scintille", gun.Pivot, 0.55f, 0.62f);
                         if (_toldOfGuns.Add(target.Seat))

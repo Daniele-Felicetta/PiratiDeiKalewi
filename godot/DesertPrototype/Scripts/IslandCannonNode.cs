@@ -17,7 +17,9 @@ namespace DesertPrototype
         public Action<string> OnNotice { get; set; }
 
         private float _cooldown = 0f;
+        private float _aimActiveTimer = 0f;
         private MeshInstance3D _barrel;
+        private readonly MeshInstance3D[] _arcDots = new MeshInstance3D[14];
         private readonly System.Collections.Generic.List<CannonShot> _shots = new();
 
         private sealed class CannonShot
@@ -41,6 +43,51 @@ namespace DesertPrototype
                 Rotation = new Vector3(Mathf.Pi * 0.5f, 0f, 0f)
             };
             AddChild(_barrel);
+
+            var dotMesh = new SphereMesh { Radius = 0.14f, Height = 0.28f, RadialSegments = 6, Rings = 4 };
+            var dotMat = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(1f, 0.82f, 0.36f, 0.85f),
+                EmissionEnabled = true,
+                Emission = new Color(1f, 0.72f, 0.24f),
+                EmissionEnergyMultiplier = 1.4f,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+            };
+            for (int i = 0; i < _arcDots.Length; i++)
+            {
+                _arcDots[i] = new MeshInstance3D
+                {
+                    Mesh = dotMesh,
+                    MaterialOverride = dotMat,
+                    TopLevel = true,
+                    Visible = false,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                };
+                AddChild(_arcDots[i]);
+            }
+        }
+
+        /// <summary>Rotates the barrel toward the player's aim direction and shows a ballistic arc preview.</summary>
+        public void PreviewAim(Vector3 aimDir)
+        {
+            _aimActiveTimer = 0.18f;
+            Vector3 dir = aimDir.LengthSquared() > 1e-4f ? aimDir.Normalized() : -GlobalTransform.Basis.Z;
+            if (_barrel != null && IsInstanceValid(_barrel))
+            {
+                Vector3 localDir = GlobalTransform.Basis.Inverse() * dir;
+                float yaw = Mathf.Atan2(-localDir.X, -localDir.Z);
+                float pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(localDir.Y, -0.85f, 0.85f)), -0.75f, 0.65f);
+                _barrel.Rotation = new Vector3(Mathf.Pi * 0.5f + pitch, yaw, 0f);
+            }
+            Vector3 muzzle = GlobalPosition + Vector3.Up * 0.75f + dir * 1.15f;
+            Vector3 vel = dir * DesertShipBattle.SpeedOf(Ammo) + Vector3.Up * 3.5f;
+            for (int i = 0; i < _arcDots.Length; i++)
+            {
+                float t = (i + 1) * 0.28f;
+                Vector3 pt = muzzle + vel * t + Vector3.Down * (0.5f * DesertShipBattle.CannonGravity * t * t);
+                _arcDots[i].GlobalPosition = pt;
+                _arcDots[i].Visible = true;
+            }
         }
 
         public string Prompt()
@@ -86,6 +133,13 @@ namespace DesertPrototype
         {
             float dt = (float)delta;
             if (_cooldown > 0f) _cooldown = MathF.Max(0f, _cooldown - dt);
+            if (_aimActiveTimer > 0f)
+            {
+                _aimActiveTimer -= dt;
+                if (_aimActiveTimer <= 0f)
+                    for (int i = 0; i < _arcDots.Length; i++)
+                        if (_arcDots[i] != null && IsInstanceValid(_arcDots[i])) _arcDots[i].Visible = false;
+            }
             DesertSkyIslandSystem sky = GetSkyIslands?.Invoke();
             for (int i = _shots.Count - 1; i >= 0; i--)
             {
@@ -98,15 +152,18 @@ namespace DesertPrototype
                 {
                     foreach (var ship in sky.Ships)
                     {
-                        if (!IsInstanceValid(ship)) continue;
-                        if (ship.GlobalPosition.DistanceTo(s.Mesh.GlobalPosition) <= 22f)
+                        if (!IsInstanceValid(ship) || ship.Sinking) continue;
+                        Vector3 shipCenter = ship.GlobalPosition + Vector3.Up * (DesertSkyShips.GunDeck * 0.45f);
+                        if (shipCenter.DistanceTo(s.Mesh.GlobalPosition) <= 24f * ship.HullScale)
                         {
                             float dmg = DesertShipBattle.HullDamageOf(s.Kind);
                             bool sunk = sky.HitShipHull(ship, dmg, s.Kind == DesertShipBattle.ShotKind.ChainShot);
                             ImpactFx.Of(this)?.Blast(s.Mesh.GlobalPosition, 6f, new Color(1f, 0.52f, 0.15f));
                             OnPlaySound?.Invoke("blast", s.Mesh.GlobalPosition, 1.0f, 0.85f);
+                            int pct = Mathf.Clamp(Mathf.RoundToInt(100f * ship.HullHealth / MathF.Max(1f, ship.MaxHullHealth)), 0, 100);
                             if (sunk) OnNotice?.Invoke($"{ship.Plan.name} è stata affondata!");
-                            else if (s.Kind == DesertShipBattle.ShotKind.ChainShot) OnNotice?.Invoke($"{ship.Plan.name}: alberatura danneggiata, rallenta!");
+                            else if (s.Kind == DesertShipBattle.ShotKind.ChainShot) OnNotice?.Invoke($"{ship.Plan.name}: alberatura colpita, rallenta! (scafo {pct}%)");
+                            else OnNotice?.Invoke($"{ship.Plan.name} colpita! (scafo {pct}%)");
                             hit = true;
                             break;
                         }

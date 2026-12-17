@@ -501,7 +501,12 @@ def _write_texture_import(texture: Path, size_limit: int) -> None:
     sidecar = Path(str(texture) + ".import")
     if sidecar.is_file():
         current = sidecar.read_text(encoding="utf-8", errors="replace")
-        if "compress/mode=0" not in current or "mipmaps/generate=false" not in current:
+        needs_compress = "compress/mode=0" in current and ("mipmaps/generate=false" in current or '"vram_texture": false' in current)
+        if not needs_compress:
+            m = re.search(r"process/size_limit=(\d+)", current)
+            if m and (int(m.group(1)) == 0 or int(m.group(1)) > size_limit):
+                updated = re.sub(r"process/size_limit=\d+", f"process/size_limit={size_limit}", current)
+                sidecar.write_text(updated, encoding="utf-8")
             return
     params = ["compress/mode=2", "mipmaps/generate=true", f"process/size_limit={size_limit}", "detect_3d/compress_to=0"]
     if texture.stem.endswith("_normal"):
@@ -515,7 +520,7 @@ def _write_texture_import(texture: Path, size_limit: int) -> None:
 def cmd_fix_imports(assets: Path = ASSETS_DIR) -> int:
     """Textures without import settings (or with Godot's untouched ones) get those of 3D surfaces; others stay as they are."""
     written = 0
-    for folder, size_limit in (("Models", 1024), ("Textures", 2048), ("Deserto", 2048)):
+    for folder, size_limit in (("Models", 512), ("Textures", 1024), ("Deserto", 1024)):
         for texture in sorted((assets / folder).rglob("*")):
             if texture.suffix.lower() not in (".png", ".jpg", ".jpeg"):
                 continue

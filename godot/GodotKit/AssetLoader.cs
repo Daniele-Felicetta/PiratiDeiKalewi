@@ -80,6 +80,22 @@ namespace GodotKit
         private static readonly HashSet<Resource> Kept = new();
         private static readonly HashSet<string> KeptModels = new(StringComparer.Ordinal);
 
+        /// <summary>When true (low-RAM machines), models with LOD1/LOD2 drop their heavy LOD0 meshes and PackedScenes are not pinned forever.</summary>
+        public static bool PreferLowerDetail { get; set; }
+
+        /// <summary>Explicitly disposes cached PackedScene handles on the main thread (safe against the GC finalizer race) so unloaded zones free RAM.</summary>
+        public static void ReleasePackedScenes()
+        {
+            var keys = new List<string>();
+            foreach (var kv in Loaded)
+                if (kv.Value is PackedScene) keys.Add(kv.Key);
+            foreach (string k in keys)
+            {
+                if (Loaded.Remove(k, out Resource res))
+                    res?.Dispose();
+            }
+        }
+
         /// <summary>ResourceLoader.Load, once per path. Main thread only.</summary>
         public static T Load<T>(string resPath) where T : Resource
         {
@@ -121,10 +137,13 @@ namespace GodotKit
         {
             if (ValidateResPath(resPath, out string safePath) && ResourceLoader.Exists(safePath))
             {
-                var packed = Load<PackedScene>(safePath);
+                PackedScene packed = PreferLowerDetail
+                    ? ResourceLoader.Load<PackedScene>(safePath)
+                    : Load<PackedScene>(safePath);
                 if (packed != null)
                 {
                     var inst = packed.Instantiate<Node3D>();
+                    if (PreferLowerDetail) packed.Dispose();
                     if (inst != null)
                     {
                         // the first one of a model: its meshes and materials are shared by all the others
@@ -158,8 +177,21 @@ namespace GodotKit
             float size = ModelBounds(model).GetLongestAxisSize();
             foreach (var (mesh, level, _) in found)
             {
-                mesh.VisibilityRangeBegin = level == 0 ? 0f : size * (level == 1 ? 5f : 15f);
-                mesh.VisibilityRangeEnd = size * (level == 0 ? 5f : level == 1 ? 15f : 100f);
+                if (PreferLowerDetail && level == 0)
+                {
+                    mesh.QueueFree();
+                    continue;
+                }
+                if (PreferLowerDetail)
+                {
+                    mesh.VisibilityRangeBegin = level == 1 ? 0f : size * 15f;
+                    mesh.VisibilityRangeEnd = size * (level == 1 ? 15f : 80f);
+                }
+                else
+                {
+                    mesh.VisibilityRangeBegin = level == 0 ? 0f : size * (level == 1 ? 5f : 15f);
+                    mesh.VisibilityRangeEnd = size * (level == 0 ? 5f : level == 1 ? 15f : 100f);
+                }
             }
         }
 

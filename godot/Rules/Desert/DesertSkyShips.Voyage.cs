@@ -10,10 +10,10 @@ namespace PryingEyes.Deserto
     {
         /// <summary>A ship starts this far from the captain it sails towards, and goes
         /// once it is farther than <see cref="GoneFar"/> from all of them.</summary>
-        public const float SpawnFar = 580f, SpawnClear = 260f, GoneFar = 920f;
+        public const float SpawnFar = 340f, SpawnClear = 200f, GoneFar = 720f;
         /// <summary>No more than this many at once; the first comes this long into a run, the next ones every so often.</summary>
-        public const int MostAtOnce = 4;
-        public const float FirstAfter = 22f, EveryMin = 35f, EveryMax = 65f;
+        public const int MostAtOnce = 3;
+        public const float FirstAfter = 18f, EveryMin = 55f, EveryMax = 95f;
         /// <summary>How far beside the captain a course passes (m).</summary>
         public const float PassMin = 18f, PassMax = 60f;
         /// <summary>The least room between two ships, and between a ship and the player's island (m, on the flat).</summary>
@@ -22,7 +22,7 @@ namespace PryingEyes.Deserto
         public const float TurnRate = 5f;
         /// <summary>A captain within ChaseFrom of a ship (on the flat) is hunted for ChaseFor seconds; then the ship goes back
         /// to its course and hunts no one for ChaseRest seconds.</summary>
-        public const float ChaseFrom = 260f, ChaseFor = 50f, ChaseRest = 45f;
+        public const float ChaseFrom = 240f, ChaseFor = 45f, ChaseRest = 50f;
         /// <summary>The air kept under the hull's belly (m), and how fast the ship rises or sinks to keep it (m/s): the haulers
         /// pay out or take in their ropes.</summary>
         public const float Clear = 12f, Climb = 1.6f, Sink = 0.8f;

@@ -259,16 +259,53 @@ namespace DesertPrototype
             return null;
         }
 
-        /// <summary>The second line of the objective for someone aboard one of them, or null.</summary>
+        /// <summary>The second line of the objective for someone aboard one of them, or near an enemy ship, or null.</summary>
         public string ObjectiveText(Vector3 p)
         {
             SkyIsle isle = Under(p);
-            if (isle == null) return null;
-            string way = isle is SkyShip ? "per scendere: la cima a poppa del ponte dei cannoni, o salta e tieni premuto salto (tuta alare)"
-                : "per scendere: la corda, o salta e tieni premuto salto (tuta alare)";
-            string crew = IsTaken(isle.Plan) ? "è tua" : !isle.Manned ? "la ciurma ti aspetta"
-                : isle.Left == 1 ? "della ciurma ne resta uno" : $"ciurma rimasta: {isle.Left}";
-            return $"{isle.Plan.name}: {crew}  ·  {way}";
+            if (isle != null)
+            {
+                string way = isle is SkyShip ? "per scendere: la cima a poppa del ponte dei cannoni, o salta e tieni premuto salto (tuta alare)"
+                    : "per scendere: la corda, o salta e tieni premuto salto (tuta alare)";
+                string crew;
+                if (IsTaken(isle.Plan)) crew = "è tua";
+                else if (!isle.Manned) crew = "la ciurma ti aspetta";
+                else if (isle is SkyShip aboardShip && Enemies != null)
+                {
+                    int deck = 0, hold = 0, hull = 0;
+                    foreach (EnemyRig rig in Enemies.GuardsOf(Unit(aboardShip.Plan)))
+                    {
+                        float ly = aboardShip.LocalOf(rig.GlobalPosition).Y;
+                        if (ly > -1.5f) deck++;
+                        else if (ly > DesertSkyShips.Sole) hold++;
+                        else hull++;
+                    }
+                    int total = deck + hold + hull;
+                    var parts = new List<string>(3);
+                    if (deck > 0) parts.Add($"{deck} ponte");
+                    if (hold > 0) parts.Add($"{hold} stiva");
+                    if (hull > 0) parts.Add($"{hull} cannoni");
+                    string detail = parts.Count > 0 ? $" ({string.Join(", ", parts)})" : "";
+                    crew = total == 1 ? $"della ciurma ne resta uno{detail}" : $"ciurma rimasta: {total}{detail}";
+                }
+                else crew = isle.Left == 1 ? "della ciurma ne resta uno" : $"ciurma rimasta: {isle.Left}";
+                return $"{isle.Plan.name}: {crew}  ·  {way}";
+            }
+
+            // near an active enemy ship: show haulers & hull status so the player knows how close it is to stopping or sinking
+            SkyShip nearest = null;
+            float best = 145f;
+            foreach (SkyShip ship in _ships)
+            {
+                if (!IsInstanceValid(ship) || ship.Sinking || IsTaken(ship.Plan)) continue;
+                float flat = new Vector2(p.X - ship.GlobalPosition.X, p.Z - ship.GlobalPosition.Z).Length();
+                if (flat < best) { best = flat; nearest = ship; }
+            }
+            if (nearest == null) return null;
+            int hullPct = Mathf.Clamp(Mathf.RoundToInt(100f * nearest.HullHealth / Mathf.Max(1f, nearest.MaxHullHealth)), 0, 100);
+            string hullState = DesertShipBattle.IsBurning(nearest.HullHealth, nearest.MaxHullHealth) ? $"scafo {hullPct}% IN FIAMME" : $"scafo {hullPct}%";
+            string haulState = nearest.HaulersAlive == 0 ? "FERMA · sali dalla cima a poppa" : $"alatori {nearest.HaulersAlive}/{DesertSkyShips.Haulers}";
+            return $"{nearest.Plan.name}: {haulState}  ·  {hullState}";
         }
 
         /// <summary>One of the islands, with its rope. An island-ship is one that sails (<see cref="SkyShip"/>).</summary>
@@ -374,6 +411,9 @@ namespace DesertPrototype
 
             /// <summary>How far the foot of the rope trails behind (m/s of the island's own way, along its +z).</summary>
             protected virtual float RopeDrag => 0f;
+            /// <summary>Minimum aim cone radius (m) and angular slope for grabbing this rope.</summary>
+            protected virtual float RopeAimRadius => 0.55f;
+            protected virtual float RopeAimSlope => 0.028f;
 
             public Vector3 RopePointAt(float depth)
             {
@@ -390,7 +430,7 @@ namespace DesertPrototype
                 float most = Mathf.Max(0.6f, RopeLength - 0.2f);
                 depth = Mathf.Clamp(top.Y - origin.Y, 0.6f, most);
                 point = default;
-                if (new Vector2(top.X - origin.X, top.Z - origin.Z).Length() > range + 2f + RopeDrag * 0.28f) return false;
+                if (new Vector2(top.X - origin.X, top.Z - origin.Z).Length() > range + 2f + RopeDrag * 0.45f) return false;
                 Vector2 flat = new(dir.X, dir.Z);
                 if (flat.LengthSquared() >= 1e-4f)
                     for (int i = 0; i < 4; i++)
@@ -403,7 +443,7 @@ namespace DesertPrototype
                 Vector3 to = point - origin;
                 float ahead = to.Dot(dir);
                 if (ahead <= 0f || to.Length() > range) return false;
-                return (to - dir * ahead).Length() <= Mathf.Max(0.55f, to.Length() * 0.028f);
+                return (to - dir * ahead).Length() <= Mathf.Max(RopeAimRadius, to.Length() * RopeAimSlope);
             }
 
         }

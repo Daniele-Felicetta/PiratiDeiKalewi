@@ -96,6 +96,7 @@ namespace DesertPrototype
         private bool _hasAutotestFlag;
         private bool _hasDesertShotsFlag;
         private bool _hasHeadlessFlag;
+        private bool _lowRamMode;
         private bool _isAutomated;
         private int _splitFlag;
         private bool _returnBellUsed;
@@ -127,6 +128,7 @@ namespace DesertPrototype
         {
             AssetLoader.ModelDresser = DesertModelMaterials.Dress;
             ParseCommandLine();
+            AssetLoader.PreferLowerDetail = _lowRamMode;
             DesertMode.Begin(Seed);
 
             // 1. M6 Saves first (enforces Roster.IsTest on automated runs; never touches real player saves).
@@ -190,13 +192,15 @@ namespace DesertPrototype
                 _atmosphere.RegisterMaterial(islandSh, AtmosphereMaterialRole.Prop);
 
             // 6. M3 Terrain ChunkStreamer + LakeController + SiteManager + CathedralWorks + DungeonController
+            float scatterReach = DesertScatterGen.TierRadius[DesertScatterGen.TierRadius.Length - 1] + DesertTerrainGen.ChunkSize;
             _streamer = new ChunkStreamer
             {
                 Name = "TerrainStreamer",
                 ChunkSize = DesertTerrainGen.ChunkSize,
-                Lod0Radius = 150f,
-                Lod1Radius = 380f,
-                Lod2Radius = 740f,
+                Lod0Radius = _lowRamMode ? 130f : 150f,
+                Lod1Radius = _lowRamMode ? 280f : 380f,
+                Lod2Radius = _lowRamMode ? 500f : 740f,
+                ScatterRadius = _lowRamMode ? 380f : scatterReach,
                 Lod0Step = 2f,
                 Lod1Step = 4f,
                 Lod2Step = 8f,
@@ -204,7 +208,7 @@ namespace DesertPrototype
                 FlipWinding = true,
                 ChunkMaterial = _terrainMat,
                 BuildChunkData = DesertGround.BuildChunk,
-                OnChunkVisible = _ground.SpawnScatter,
+                OnChunkScatter = _ground.SpawnScatter,
                 OnChunkGone = _ground.RemoveScatter
             };
             _worldRoot.AddChild(_streamer);
@@ -223,6 +227,7 @@ namespace DesertPrototype
             _cathedralWorks.EveryoneHasPerk = id => _seats.TrueForAll(s => s.Perks.Has(id));
             _cathedralWorks.OnAllowancesRenewed += RenewSeats;   // Rinascita and the self-revive, once a day
             _cathedralWorks.RebuildRequested = RebuildCathedralOrIslandLayout;
+            _cathedralWorks.GetMarketDiscount = () => CaptainDiscount;
             _cathedralWorks.OnWorkBuilt += OnCathedralWorkBuilt;
             _cathedralWorks.OnTrophy += (branch, trophy) =>
             {
@@ -367,6 +372,7 @@ namespace DesertPrototype
                     _player.Teleport(_player.GlobalPosition + Vector3.Up * 0.4f);
                 }
                 ShowToast(won ? $"Dungeon conquistato! +{bonus} punti" : Edition.T("Espulso dalle catacombe."));
+                AssetLoader.ReleasePackedScenes();
             };
 
             // 10. M5 Combat, Magic, Enemies, Wildlife, VFX & Audio
@@ -570,14 +576,31 @@ namespace DesertPrototype
                     _shipShotsDir = args[i + 1];
                 else if (a == "--headless")
                     _hasHeadlessFlag = true;
+                else if (a == "-lowram")
+                    _lowRamMode = true;
                 else ParsePerfArgument(args, i);
             }
+
+            if (!_lowRamMode)
+                _lowRamMode = IsLowRamMachine();
 
             if (DisplayServer.GetName() == "headless")
                 _hasHeadlessFlag = true;
 
             _isAutomated = _hasAutotestFlag || _hasDesertShotsFlag || _hasHeadlessFlag || _perfSeats > 0 || _armShotsDir != null || _menuShotsDir != null
                 || _enemyShotsDir != null || _shipShotsDir != null;
+        }
+
+        internal static bool IsLowRamMachine()
+        {
+            const long TenGiB = 10L * 1024 * 1024 * 1024;
+            Godot.Collections.Dictionary mem = OS.GetMemoryInfo();
+            if (mem.TryGetValue("physical", out Variant phys))
+            {
+                long bytes = phys.AsInt64();
+                if (bytes > 0 && bytes <= TenGiB) return true;
+            }
+            return false;
         }
 
         private void BuildMaterials()
@@ -685,11 +708,7 @@ namespace DesertPrototype
                         OnTreasureDug = (doubloons, notoriety) =>
                         {
                             _cathedralWorks?.Bank.Deposit(Risorse.Oboli, doubloons);
-                            if (_saveController?.LocalCharacter != null)
-                            {
-                                PirateBounties.AddNotoriety(_saveController.LocalCharacter, notoriety);
-                                _saveController.SaveNow();
-                            }
+                            GrantNotoriety(notoriety);
                             AdvanceBounty(PirateBounties.BountyKind.DigTreasure);
                         },
                         OnNotice = msg => ShowToast(msg)
@@ -832,6 +851,7 @@ namespace DesertPrototype
             {
                 foreach (var isle in _skyIslands.Isles)
                 {
+                    if (isle is DesertSkyIslandSystem.SkyShip) continue;
                     if (n >= _casters.Count) break;
                     var plan = isle.Plan;
                     _casters[n] = new Vector4(plan.x, plan.floor, plan.z, DesertIsland.CornerRadius * plan.scale);
@@ -891,9 +911,8 @@ namespace DesertPrototype
                         AdvanceBounty(PirateBounties.BountyKind.ConquerShip);
                         if (ship.IsFlagship && _saveController?.LocalCharacter != null)
                         {
-                            PirateBounties.AddNotoriety(_saveController.LocalCharacter, PirateEvents.FlagshipNotoriety);
                             PirateBounties.AddTrophy(_saveController.LocalCharacter);
-                            _saveController.SaveNow();
+                            GrantNotoriety(PirateEvents.FlagshipNotoriety);
                             _p1.Hud?.ShowBanner("AMMIRAGLIA ABBATTUTA!", $"Trofeo navale sbloccato! +{PirateEvents.FlagshipNotoriety} Notorietà.");
                         }
                     },
@@ -912,6 +931,27 @@ namespace DesertPrototype
             }
         }
 
+        private float CaptainDiscount => Edition.Pirate && _saveController?.LocalCharacter != null
+            ? PirateBounties.RankFor(PirateBounties.GetNotoriety(_saveController.LocalCharacter)).MarketDiscount
+            : 0f;
+
+        private string GrantNotoriety(int amount)
+        {
+            if (_saveController?.LocalCharacter == null) return "Capitano";
+            int before = PirateBounties.GetNotoriety(_saveController.LocalCharacter);
+            var oldRank = PirateBounties.RankFor(before);
+            int after = PirateBounties.AddNotoriety(_saveController.LocalCharacter, amount);
+            var newRank = PirateBounties.RankFor(after);
+            _saveController.SaveNow();
+            if (newRank.MinNotoriety > oldRank.MinNotoriety)
+            {
+                int pct = (int)MathF.Round(newRank.MarketDiscount * 100f);
+                _p1.Hud?.ShowBanner($"NUOVO RANGO: {newRank.Title.ToUpperInvariant()}",
+                    pct > 0 ? $"Sconto armeria e mercato sbloccato: -{pct}%!" : "La tua fama cresce tra le dune.");
+            }
+            return newRank.Title;
+        }
+
         private void AdvanceBounty(PirateBounties.BountyKind kind, int delta = 1)
         {
             if (!Edition.Pirate || _bounties == null) return;
@@ -920,13 +960,7 @@ namespace DesertPrototype
                 PirateBounties.Bounty b = _bounties[i];
                 if (b.Kind != kind || !b.Advance(delta)) continue;
                 _cathedralWorks?.Bank.Deposit(Risorse.Oboli, b.Doubloons);
-                string rank = "Capitano";
-                if (_saveController?.LocalCharacter != null)
-                {
-                    int n = PirateBounties.AddNotoriety(_saveController.LocalCharacter, b.Notoriety);
-                    rank = PirateBounties.RankFor(n).Title;
-                    _saveController.SaveNow();
-                }
+                string rank = GrantNotoriety(b.Notoriety);
                 _p1.Hud?.ShowBanner($"TAGLIA COMPLETATA: {b.Title.ToUpperInvariant()}", $"+{b.Doubloons} dobloni · +{b.Notoriety} notorietà ({rank})");
             }
         }
@@ -977,6 +1011,7 @@ namespace DesertPrototype
                 _island.Tick(dt, _atmosphere.Night);
             if (_skyIslands != null && _dungeonController?.InDungeon != true)
                 _skyIslands.Tick(dt, _atmosphere.Night);
+                _treasures?.Tick(dt, GetCurrentFocusPosition());
             CastFarShadows();
 
             if (_vehicles != null && _vehicles.IsRidingBike && _vehicles.ActiveBike != null &&

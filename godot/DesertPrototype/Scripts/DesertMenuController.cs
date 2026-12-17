@@ -334,7 +334,16 @@ namespace DesertPrototype
 
         private void LoadSettingsIntoMenu()
         {
-            if (MenuHud == null || string.IsNullOrEmpty(_settingsPath) || !File.Exists(_settingsPath)) return;
+            if (MenuHud == null) return;
+            if (string.IsNullOrEmpty(_settingsPath) || !File.Exists(_settingsPath))
+            {
+                if (DesertBootstrap.IsLowRamMachine())
+                {
+                    MenuHud.Settings.ShadowQuality = 1;
+                    MenuHud.Settings.AntiAlias = 2;   // SMAA instead of MSAA 4x on 8 GB laptops
+                }
+                return;
+            }
             try
             {
                 string raw = File.ReadAllText(_settingsPath, Encoding.UTF8);

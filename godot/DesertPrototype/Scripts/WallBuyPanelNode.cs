@@ -23,8 +23,28 @@ namespace DesertPrototype
         public bool FreeFind;
         public int AmmoPrice => Price <= 0 ? 150 : Math.Max(150, Price / 2);
 
+        private static StandardMaterial3D? _sharedMetal, _sharedTrim, _sharedDark, _sharedChalk;
+        private static BoxMesh? _boxMetal, _boxTrim, _boxDark, _boxChalkH, _boxChalkV, _boxStrip;
+        private static ulong _lastHangFrame = ulong.MaxValue;
+
+        private static void EnsureSharedBoard()
+        {
+            if (_sharedMetal != null) return;
+            _sharedMetal = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.22f, 0.26f), Metallic = 0.50f, Roughness = 0.28f };
+            _sharedTrim = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.18f, 0.09f), Metallic = 0.95f, Roughness = 0.65f };
+            _sharedDark = new StandardMaterial3D { AlbedoColor = new Color(0.051f, 0.067f, 0.086f), Roughness = 0.9f };
+            _sharedChalk = new StandardMaterial3D { AlbedoColor = new Color(0.72f, 0.76f, 0.82f), Roughness = 1f };
+            _boxMetal = new BoxMesh { Size = new Vector3(1.32f, 0.86f, 0.06f) };
+            _boxTrim = new BoxMesh { Size = new Vector3(1.38f, 0.92f, 0.02f) };
+            _boxDark = new BoxMesh { Size = new Vector3(1.26f, 0.80f, 0.012f) };
+            _boxChalkH = new BoxMesh { Size = new Vector3(0.133f, 0.006f, 0.002f) };
+            _boxChalkV = new BoxMesh { Size = new Vector3(0.006f, 0.133f, 0.002f) };
+            _boxStrip = new BoxMesh { Size = new Vector3(0.035f, 0.80f, 0.02f) };
+        }
+
         public static WallBuyPanelNode Place(Node3D parent, string weaponId, int price, Vector3 pos, Basis rot, Color tint, bool freeFind)
         {
+            EnsureSharedBoard();
             var def = DesertCatalog.FindWeaponDef(weaponId);
             string displayName = def?.name ?? weaponId;
             var node = new WallBuyPanelNode
@@ -38,32 +58,26 @@ namespace DesertPrototype
             };
             parent.AddChild(node);
 
-            var metal = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.22f, 0.26f), Metallic = 0.50f, Roughness = 0.28f };
-            var trim = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.18f, 0.09f), Metallic = 0.95f, Roughness = 0.65f };
-            var dark = new StandardMaterial3D { AlbedoColor = new Color(0.051f, 0.067f, 0.086f), Roughness = 0.9f };
-            var chalk = new StandardMaterial3D { AlbedoColor = new Color(0.72f, 0.76f, 0.82f), Roughness = 1f };
             var strip = new StandardMaterial3D
             {
                 AlbedoColor = new Color(0.02f, 0.03f, 0.04f), Roughness = 0.6f,
                 EmissionEnabled = true, Emission = tint, EmissionEnergyMultiplier = 1.4f
             };
 
-            void Box(Vector3 size, Vector3 at, Material m) => node.AddChild(new MeshInstance3D
+            void Box(BoxMesh mesh, Vector3 at, Material m) => node.AddChild(new MeshInstance3D
             {
-                Mesh = new BoxMesh { Size = size }, Position = at, MaterialOverride = m
+                Mesh = mesh, Position = at, MaterialOverride = m
             });
-            Box(new Vector3(1.32f, 0.86f, 0.06f), Vector3.Zero, metal);
-            Box(new Vector3(1.38f, 0.92f, 0.02f), new Vector3(0f, 0f, -0.02f), trim);
-            Box(new Vector3(1.26f, 0.80f, 0.012f), new Vector3(0f, 0f, 0.035f), dark);
+            Box(_boxMetal!, Vector3.Zero, _sharedMetal!);
+            Box(_boxTrim!, new Vector3(0f, 0f, -0.02f), _sharedTrim!);
+            Box(_boxDark!, new Vector3(0f, 0f, 0.035f), _sharedDark!);
             foreach (float sx in new[] { -1f, 1f })
                 foreach (float sy in new[] { -1f, 1f })
                 {
-                    Box(new Vector3(0.133f, 0.006f, 0.002f), new Vector3(sx * 0.524f, sy * 0.36f, 0.042f), chalk);
-                    Box(new Vector3(0.006f, 0.133f, 0.002f), new Vector3(sx * 0.59f, sy * 0.294f, 0.042f), chalk);
+                    Box(_boxChalkH!, new Vector3(sx * 0.524f, sy * 0.36f, 0.042f), _sharedChalk!);
+                    Box(_boxChalkV!, new Vector3(sx * 0.59f, sy * 0.294f, 0.042f), _sharedChalk!);
                 }
-            Box(new Vector3(0.035f, 0.80f, 0.02f), new Vector3(-0.70f, 0f, 0.04f), strip);
-
-            node.HangWeapon(weaponId);
+            Box(_boxStrip!, new Vector3(-0.70f, 0f, 0.04f), strip);
 
             node._glow = new OmniLight3D
             {
@@ -93,12 +107,37 @@ namespace DesertPrototype
 
         private OmniLight3D? _glow;
         private double _noticedUntil;
+        private bool _weaponHung;
+        private float _proximityTimer;
 
         /// <summary>Somebody is looking at the board from close by: its light beats for as long as they do.</summary>
-        public void Notice() => _noticedUntil = Time.GetTicksMsec() / 1000.0 + 0.2;
+        public void Notice()
+        {
+            _noticedUntil = Time.GetTicksMsec() / 1000.0 + 0.2;
+            if (!_weaponHung) { _weaponHung = true; HangWeapon(WeaponId); }
+        }
 
         public override void _Process(double delta)
         {
+            if (!_weaponHung)
+            {
+                _proximityTimer -= (float)delta;
+                if (_proximityTimer <= 0f)
+                {
+                    _proximityTimer = 0.25f;
+                    Camera3D? cam = GetViewport()?.GetCamera3D();
+                    if (cam != null && cam.GlobalPosition.DistanceSquaredTo(GlobalPosition) <= 18f * 18f)
+                    {
+                        ulong frame = Engine.GetProcessFrames();
+                        if (_lastHangFrame != frame)
+                        {
+                            _lastHangFrame = frame;
+                            _weaponHung = true;
+                            HangWeapon(WeaponId);
+                        }
+                    }
+                }
+            }
             if (_glow == null) return;
             double now = Time.GetTicksMsec() / 1000.0;
             _glow.LightEnergy = now < _noticedUntil ? 2.4f + MathF.Sin((float)now * 3.2f) * 0.5f : 1.1f;
@@ -144,30 +183,34 @@ namespace DesertPrototype
             return all ?? new Aabb();
         }
 
-        public string GetPrompt(bool playerOwnsWeapon, int playerScore)
+        public static int Discounted(int raw, float discount)
+            => raw <= 0 ? 0 : Math.Max(1, (int)MathF.Round(raw * (1f - Math.Clamp(discount, 0f, 0.5f))));
+
+        public string GetPrompt(bool playerOwnsWeapon, int playerScore, float discount = 0f)
         {
             if (playerOwnsWeapon)
             {
-                int ammo = AmmoPrice;
+                int ammo = Discounted(AmmoPrice, discount);
                 return playerScore >= ammo
                     ? $"{DisplayName.ToUpperInvariant()} — MUNIZIONI — {ammo} punti"
                     : $"{DisplayName.ToUpperInvariant()} — MUNIZIONI — {ammo} punti (ti mancano {ammo - playerScore})";
             }
             if (FreeFind) return $"{DisplayName.ToUpperInvariant()} — DA PRENDERE";
-            return playerScore >= Price
-                ? $"{DisplayName.ToUpperInvariant()} — {Price} punti"
-                : $"{DisplayName.ToUpperInvariant()} — {Price} punti (ti mancano {Price - playerScore})";
+            int cost = Discounted(Price, discount);
+            return playerScore >= cost
+                ? $"{DisplayName.ToUpperInvariant()} — {cost} punti"
+                : $"{DisplayName.ToUpperInvariant()} — {cost} punti (ti mancano {cost - playerScore})";
         }
 
-        public bool TryBuy(IDesertWorldServices? world, bool playerOwnsWeapon, out bool isAmmoRefill)
+        public bool TryBuy(IDesertWorldServices? world, bool playerOwnsWeapon, out bool isAmmoRefill, float discount = 0f)
         {
             isAmmoRefill = playerOwnsWeapon;
             if (playerOwnsWeapon)
             {
-                return world != null && world.TrySpendPoints(AmmoPrice);
+                return world != null && world.TrySpendPoints(Discounted(AmmoPrice, discount));
             }
             if (FreeFind) return true;
-            return world != null && world.TrySpendPoints(Price);
+            return world != null && world.TrySpendPoints(Discounted(Price, discount));
         }
     }
 }

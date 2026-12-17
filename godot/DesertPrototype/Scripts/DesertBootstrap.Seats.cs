@@ -688,6 +688,7 @@ namespace DesertPrototype
             s.HudController.Dungeon = _dungeonController;
             s.HudController.Project = _cathedralWorks.ProjectText;
             s.HudController.Timers = _enemies.PowerUpText;
+            s.HudController.GetTreasurePos = () => _treasures != null && _treasures.HasActiveSite ? _treasures.ActivePos : null;
         }
 
         private void EndSplitScreen()

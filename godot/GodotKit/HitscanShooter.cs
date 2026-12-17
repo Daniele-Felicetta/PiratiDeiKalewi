@@ -4,6 +4,11 @@ using Godot;
 
 namespace GodotKit
 {
+    /// <summary>Generic shootable world prop (e.g. explosive barrel or switch) notified by HitscanShooter.</summary>
+    public interface IShootable
+    {
+        void OnShot(Vector3 at, float damage);
+    }
     public enum HitscanFireMode
     {
         Auto = 0,
@@ -392,6 +397,8 @@ namespace GodotKit
                     }
                     else
                     {
+                        if (colObj is IShootable shootable)
+                            shootable.OnShot(hitPos, baseDamage);
                         OnHitDetailed?.Invoke(new HitscanShotResult(hitPos, hitNrm, 0f, false, false, false, colObj as Node));
                         WorldImpact(fx, hitPos, hitNrm, dir, colObj as Node, scale, rayOrigin);
                         break;

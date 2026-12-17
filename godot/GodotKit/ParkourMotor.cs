@@ -213,7 +213,7 @@ namespace GodotKit
         public bool RopeClamp(Vector3 feet, out Vector3 harness, out Vector3 onRope)
         {
             harness = onRope = Vector3.Zero;
-            if (!OnRope || _ropeHost == null) return false;
+            if (!OnRope || _ropeHost == null || (_ropeHost is GodotObject go && !GodotObject.IsInstanceValid(go))) return false;
             const float belowHands = 0.82f;
             Vector3 toward = new Vector3(-_ropeSide.X, 0f, -_ropeSide.Z).Normalized();
             harness = feet + Vector3.Up * (_ropeHost.HandsAboveFeet - belowHands) + toward * 0.16f;
@@ -384,7 +384,7 @@ namespace GodotKit
         public bool StepRope(CharacterBody3D body, SeatInputState input, float playerYawRad, float dt, ref bool jumpPressed, ref bool grapplePressed)
         {
             if (!OnRope) return false;
-            if (_ropeHost == null || body == null)
+            if (_ropeHost == null || body == null || (_ropeHost is GodotObject go && !GodotObject.IsInstanceValid(go)))
             {
                 EndRope(body, playerYawRad, groundedEnd: false, jumpHop: false);
                 return false;

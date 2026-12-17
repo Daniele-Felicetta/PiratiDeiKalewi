@@ -62,24 +62,34 @@ namespace DesertPrototype
 
         private static readonly Dictionary<string, Texture2D> RoughnessCache = new(StringComparer.Ordinal);
 
+        private const int MaxRoughnessDim = 512;
+
         /// <summary>Unity packs Smoothness in mask.a; Godot wants Roughness = 1 - mask.a. Inverted once per mask texture.</summary>
         private static Texture2D RoughnessFromMask(Texture2D mask)
         {
             string key = mask?.ResourcePath ?? "";
             if (string.IsNullOrEmpty(key)) return null;
             if (RoughnessCache.TryGetValue(key, out Texture2D cached)) return cached;
-            Image src = mask.GetImage();
+            using Image src = mask.GetImage();
             if (src == null) return null;
             if (src.IsCompressed()) src.Decompress();
             int w = src.GetWidth(), h = src.GetHeight();
             if (w <= 0 || h <= 0) return null;
-            Image dst = Image.CreateEmpty(w, h, false, Image.Format.L8);
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    float r = 1f - src.GetPixel(x, y).A;
-                    dst.SetPixel(x, y, new Color(r, r, r, 1f));
-                }
+            if (w > MaxRoughnessDim || h > MaxRoughnessDim)
+            {
+                float scale = (float)MaxRoughnessDim / Math.Max(w, h);
+                w = Math.Max(1, (int)MathF.Round(w * scale));
+                h = Math.Max(1, (int)MathF.Round(h * scale));
+                src.Resize(w, h, Image.Interpolation.Bilinear);
+            }
+            if (src.GetFormat() != Image.Format.Rgba8)
+                src.Convert(Image.Format.Rgba8);
+            byte[] rgba = src.GetData();
+            int count = w * h;
+            byte[] rough = new byte[count];
+            for (int i = 0; i < count; i++)
+                rough[i] = (byte)(255 - rgba[i * 4 + 3]);
+            using Image dst = Image.CreateFromData(w, h, false, Image.Format.L8, rough);
             dst.GenerateMipmaps();
             Texture2D tex = ImageTexture.CreateFromImage(dst);
             RoughnessCache[key] = tex;

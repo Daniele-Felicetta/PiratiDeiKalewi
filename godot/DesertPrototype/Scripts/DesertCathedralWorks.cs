@@ -280,11 +280,24 @@ namespace DesertPrototype
             return res;
         }
 
+        public Func<float>? GetMarketDiscount { get; set; }
+
         public Market.Check TryBuyMarketOffer(string offerId)
         {
             EnsureEconomyInitialized();
+            int oboliBefore = Bank.Get(Risorse.Oboli);
             var res = CathedralMarket.TryBuy(offerId, Bank);
-            if (res == Market.Check.Ok) Persist();   // the stock drops after the goods are deposited
+            if (res == Market.Check.Ok)
+            {
+                int spent = oboliBefore - Bank.Get(Risorse.Oboli);
+                float disc = GetMarketDiscount?.Invoke() ?? 0f;
+                if (disc > 0f && spent > 0)
+                {
+                    int rebate = Math.Max(1, (int)MathF.Round(spent * Math.Clamp(disc, 0f, 0.5f)));
+                    Bank.Deposit(Risorse.Oboli, rebate);
+                }
+                Persist();   // the stock drops after the goods are deposited
+            }
             return res;
         }
 

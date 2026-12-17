@@ -19,20 +19,21 @@ namespace DesertPrototype
 
         private readonly Node3D _root;
         private readonly HashSet<(int cx, int cz)> _spawned = new();
+        private readonly HashSet<(int cx, int cz)> _solidSquares = new();
+        private readonly Dictionary<(int mx, int mz), HashSet<(int cx, int cz)>> _macroMembers = new();
+        private readonly Dictionary<(int mx, int mz), List<Node>> _macroNodes = new();
         private readonly List<PropItem> _props = new(256);
         private readonly Dictionary<(BiomePropKind kind, bool alternate), List<ScatterInstance>> _buckets = new();
         private readonly List<Node3D> _windmillRotors = new();
-        private readonly Dictionary<(int cx, int cz), List<Node>> _squareNodes = new();
+        private readonly Dictionary<(int cx, int cz), List<Node>> _squareColliders = new();
         private readonly List<GeometryInstance3D> _farCopies = new();
         private bool _farShadows = true;
 
-        /// <summary>A square's props are judged by the square's centre (a visibility range measures to the middle of what it
-        /// hides), and they lie up to half a square around it.</summary>
-        private const float HalfSquare = DesertScatterGen.Chunk * 0.5f;
-        /// <summary>Where a square's rocks, boulders, cacti and bushes change to their simpler copy, from the square's
-        /// centre: Unity judged each prop at LodNear; a whole square changes a little further, so that no simpler copy
-        /// stands much nearer than that.</summary>
-        private const float LodSwitch = DesertScatterGen.LodNear + 15f;
+        /// <summary>Visual scatter is aggregated into 2x2 chunk macro-cells (128 m) to cut MultiMesh nodes and draw calls 4x.</summary>
+        private const float HalfMacro = DesertScatterGen.Chunk;
+        /// <summary>Where a macro-cell's rocks, boulders, cacti and bushes change to their simpler copy, from the cell's
+        /// centre: Unity judged each prop at LodNear; a 128 m cell changes further out so no simpler copy stands close.</summary>
+        private const float LodSwitch = DesertScatterGen.LodNear + 45f;
         /// <summary>A square at the edge of a range changes only this far past it, so it does not blink there.</summary>
         private const float RangeMargin = 8f;
 
@@ -121,50 +122,86 @@ namespace DesertPrototype
                 hasHoles: holes != null && holes.Count > 0);
         }
 
-        public void SpawnScatter(int cx, int cz)
+        public void SpawnScatter(int cx, int cz) => SpawnScatter(cx, cz, solid: true);
+
+        public void SpawnScatter(int cx, int cz, bool solid)
         {
-            if (!_spawned.Add((cx, cz))) return;
-
-            DesertScatterGen.Build(cx, cz, _props);
-            if (_props.Count == 0) return;
-            var nodes = new List<Node>(16);
-            _squareNodes[(cx, cz)] = nodes;
-
-            _buckets.Clear();
-            for (int i = 0; i < _props.Count; i++)
+            var square = (cx, cz);
+            if (_spawned.Add(square))
             {
-                PropItem item = _props[i];
-                BiomePropKind kind = (BiomePropKind)Math.Clamp((int)item.kind, 0, (int)BiomePropKind.Count - 1);
-                float s = Mathf.Max(0.25f, item.scale);
-                float yaw = Mathf.DegToRad(item.yaw);   // the shared rules count in degrees (a camp's tents face the fire)
-                var basis = Basis.FromEuler(new Vector3(0f, yaw, 0f)).Scaled(new Vector3(s, s, s));
-                var pos = new Vector3(item.x, item.y, item.z);
-
-                if (kind == BiomePropKind.Windmill)
+                var macro = (cx >> 1, cz >> 1);
+                if (!_macroMembers.TryGetValue(macro, out var members))
                 {
-                    var rotor = new MeshInstance3D
+                    members = new HashSet<(int cx, int cz)>();
+                    _macroMembers[macro] = members;
+                    SpawnMacroVisuals(macro.Item1, macro.Item2);
+                }
+                members.Add(square);
+            }
+
+            bool wasSolid = _solidSquares.Contains(square);
+            if (wasSolid == solid) return;
+            if (!solid)
+            {
+                _solidSquares.Remove(square);
+                if (_squareColliders.Remove(square, out List<Node> oldCols))
+                    foreach (Node n in oldCols)
+                        if (GodotObject.IsInstanceValid(n)) n.QueueFree();
+                return;
+            }
+            _solidSquares.Add(square);
+            SpawnChunkColliders(cx, cz);
+        }
+
+        private void SpawnMacroVisuals(int mx, int mz)
+        {
+            var macro = (mx, mz);
+            var nodes = new List<Node>(16);
+            _macroNodes[macro] = nodes;
+            _buckets.Clear();
+
+            int baseX = mx << 1, baseZ = mz << 1;
+            for (int dz = 0; dz < 2; dz++)
+            {
+                for (int dx = 0; dx < 2; dx++)
+                {
+                    int cx = baseX + dx, cz = baseZ + dz;
+                    DesertScatterGen.Build(cx, cz, _props);
+                    for (int i = 0; i < _props.Count; i++)
                     {
-                        Name = $"WindmillRotor_{cx}_{cz}_{i}",
-                        Mesh = BiomePropMeshes.WindmillRotor(),
-                        MaterialOverride = RockMaterial,
-                        Position = pos + basis * BiomePropMeshes.WindmillHub,
-                        Rotation = new Vector3(0f, yaw, Mathf.DegToRad(i * 37f)),   // each mill at its own point of the turn
-                        Scale = new Vector3(s, s, s)
-                    };
-                    DrawOut(rotor, 0f, DesertScatterGen.TierRadius[DesertScatterGen.Tier(Prop.Windmill)] + HalfSquare);
-                    _root.AddChild(rotor);
-                    _windmillRotors.Add(rotor);
-                    nodes.Add(rotor);
-                }
+                        PropItem item = _props[i];
+                        BiomePropKind kind = (BiomePropKind)Math.Clamp((int)item.kind, 0, (int)BiomePropKind.Count - 1);
+                        float s = Mathf.Max(0.25f, item.scale);
+                        float yaw = Mathf.DegToRad(item.yaw);
+                        var basis = Basis.FromEuler(new Vector3(0f, yaw, 0f)).Scaled(new Vector3(s, s, s));
+                        var pos = new Vector3(item.x, item.y, item.z);
 
-                // each tree has two shapes, and which one it is depends on the way it faces
-                var key = (kind, BiomePropMeshes.IsTree(kind) && ((int)(item.yaw * 10f) & 1) != 0);
-                if (!_buckets.TryGetValue(key, out List<ScatterInstance> list))
-                {
-                    list = new List<ScatterInstance>(8);
-                    _buckets[key] = list;
+                        if (kind == BiomePropKind.Windmill)
+                        {
+                            var rotor = new MeshInstance3D
+                            {
+                                Name = $"WindmillRotor_{cx}_{cz}_{i}",
+                                Mesh = BiomePropMeshes.WindmillRotor(),
+                                MaterialOverride = RockMaterial,
+                                Position = pos + basis * BiomePropMeshes.WindmillHub,
+                                Rotation = new Vector3(0f, yaw, Mathf.DegToRad(i * 37f)),
+                                Scale = new Vector3(s, s, s)
+                            };
+                            DrawOut(rotor, 0f, DesertScatterGen.TierRadius[DesertScatterGen.Tier(Prop.Windmill)] + HalfMacro);
+                            _root.AddChild(rotor);
+                            _windmillRotors.Add(rotor);
+                            nodes.Add(rotor);
+                        }
+
+                        var key = (kind, BiomePropMeshes.IsTree(kind) && ((int)(item.yaw * 10f) & 1) != 0);
+                        if (!_buckets.TryGetValue(key, out List<ScatterInstance> list))
+                        {
+                            list = new List<ScatterInstance>(16);
+                            _buckets[key] = list;
+                        }
+                        list.Add(new ScatterInstance(new Transform3D(basis, pos), Colors.White));
+                    }
                 }
-                list.Add(new ScatterInstance(new Transform3D(basis, pos), Colors.White));   // each mesh has its own colours
             }
 
             foreach (var kv in _buckets)
@@ -173,24 +210,19 @@ namespace DesertPrototype
                 var prop = (Prop)kind;
                 bool tree = BiomePropMeshes.IsTree(kind);
                 ArrayMesh mesh = tree ? TreeMesh(kind, alternate) : BiomePropMeshes.Get(kind, low: false);
-                // (a tree has its materials on its surfaces)
                 Material mat = tree ? null : IsFloraOrSway(kind) ? FloraMaterial : IsGlowProp(kind) ? GlowMaterial : RockMaterial;
-                // what stops a walker or a bike is the shared rule: boulders, trunks, the mill's tower; not the pebbles
-                DesertScatterGen.Solid(prop, out float solidRadius, out float solidHeight);
-                // Unity's drawing (DesertScatter): each tier out to its own radius, the simpler copy past the near ring,
-                // and no shadow from the small things
                 bool lod = !tree && BiomePropMeshes.HasLow(kind);
-                float reach = DesertScatterGen.TierRadius[DesertScatterGen.Tier(prop)] + HalfSquare;
+                float reach = DesertScatterGen.TierRadius[DesertScatterGen.Tier(prop)] + HalfMacro;
                 bool casts = DesertScatterGen.CastsShadow(prop);
 
                 ScatterBatchHandle handle = ScatterBatch.CreateTracked(
-                    $"Scatter_{kind}{(alternate ? "B" : "")}_{cx}_{cz}",
+                    $"Scatter_{kind}{(alternate ? "B" : "")}_M{mx}_{mz}",
                     mesh,
                     mat,
                     kv.Value,
-                    _root,
-                    solidRadius: solidRadius,
-                    solidHeight: solidHeight,
+                    null,
+                    solidRadius: 0f,
+                    solidHeight: 0f,
                     registerKeepClear: true,
                     farMesh: lod ? BiomePropMeshes.Get(kind, low: true) : null);
                 MultiMeshInstance3D near = handle.MeshInstance;
@@ -198,7 +230,6 @@ namespace DesertPrototype
                 DrawOut(near, 0f, lod ? LodSwitch : reach);
                 _root.AddChild(near);
                 nodes.Add(near);
-                if (handle.SolidBody != null) nodes.Add(handle.SolidBody);
                 if (handle.FarInstance is MultiMeshInstance3D far)
                 {
                     far.CastShadow = casts && _farShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
@@ -210,14 +241,68 @@ namespace DesertPrototype
             }
         }
 
-        /// <summary>The square is out of everyone's reach: its props, their colliders and its mills go (they come back
-        /// the same, from the seed, if it is reached again).</summary>
+        private void SpawnChunkColliders(int cx, int cz)
+        {
+            DesertScatterGen.Build(cx, cz, _props);
+            if (_props.Count == 0) return;
+
+            _buckets.Clear();
+            for (int i = 0; i < _props.Count; i++)
+            {
+                PropItem item = _props[i];
+                BiomePropKind kind = (BiomePropKind)Math.Clamp((int)item.kind, 0, (int)BiomePropKind.Count - 1);
+                DesertScatterGen.Solid((Prop)kind, out float solidRadius, out _);
+                if (solidRadius <= 0.05f) continue;
+
+                float s = Mathf.Max(0.25f, item.scale);
+                float yaw = Mathf.DegToRad(item.yaw);
+                var basis = Basis.FromEuler(new Vector3(0f, yaw, 0f)).Scaled(new Vector3(s, s, s));
+                var key = (kind, false);
+                if (!_buckets.TryGetValue(key, out List<ScatterInstance> list))
+                {
+                    list = new List<ScatterInstance>(8);
+                    _buckets[key] = list;
+                }
+                list.Add(new ScatterInstance(new Transform3D(basis, new Vector3(item.x, item.y, item.z)), Colors.White));
+            }
+
+            if (_buckets.Count == 0) return;
+            var cols = new List<Node>(_buckets.Count);
+            _squareColliders[(cx, cz)] = cols;
+            foreach (var kv in _buckets)
+            {
+                BiomePropKind kind = kv.Key.kind;
+                DesertScatterGen.Solid((Prop)kind, out float solidRadius, out float solidHeight);
+                ScatterBatchHandle handle = ScatterBatch.CreateColliderBatch(
+                    $"Scatter_{kind}_{cx}_{cz}", kv.Value, _root, solidRadius, solidHeight, registerKeepClear: true);
+                if (handle?.SolidBody != null) cols.Add(handle.SolidBody);
+            }
+        }
+
+        /// <summary>The square is out of everyone's reach: its colliders go immediately, and its 128 m visual macro-cell
+        /// goes once none of its 4 squares is wanted any more.</summary>
         public void RemoveScatter(int cx, int cz)
         {
-            if (!_spawned.Remove((cx, cz)) || !_squareNodes.Remove((cx, cz), out List<Node> nodes)) return;
-            foreach (Node n in nodes)
-                if (GodotObject.IsInstanceValid(n)) n.QueueFree();
-            _farCopies.RemoveAll(g => !GodotObject.IsInstanceValid(g) || g.IsQueuedForDeletion());
+            var square = (cx, cz);
+            _solidSquares.Remove(square);
+            if (_squareColliders.Remove(square, out List<Node> cols))
+                foreach (Node n in cols)
+                    if (GodotObject.IsInstanceValid(n)) n.QueueFree();
+            if (!_spawned.Remove(square)) return;
+
+            var macro = (cx >> 1, cz >> 1);
+            if (_macroMembers.TryGetValue(macro, out var members))
+            {
+                members.Remove(square);
+                if (members.Count == 0)
+                {
+                    _macroMembers.Remove(macro);
+                    if (_macroNodes.Remove(macro, out List<Node> nodes))
+                        foreach (Node n in nodes)
+                            if (GodotObject.IsInstanceValid(n)) n.QueueFree();
+                    _farCopies.RemoveAll(g => !GodotObject.IsInstanceValid(g) || g.IsQueuedForDeletion());
+                }
+            }
         }
 
         /// <summary>Drawn between 'begin' and 'end' metres from the camera (to the middle of what it draws).</summary>

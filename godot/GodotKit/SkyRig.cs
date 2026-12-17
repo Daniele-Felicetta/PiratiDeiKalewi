@@ -63,6 +63,7 @@ namespace GodotKit
             }
 
             var sky = new Sky { SkyMaterial = skyMaterial };
+            bool ssaoSupported = !string.Equals(RenderingServer.GetCurrentRenderingMethod(), "mobile", System.StringComparison.OrdinalIgnoreCase);
             var env = new Godot.Environment
             {
                 BackgroundMode = Godot.Environment.BGMode.Sky,
@@ -80,7 +81,7 @@ namespace GodotKit
                 FogSkyAffect = 0.18f,
                 // soft shade where surfaces meet (ambient occlusion): without it walls, floors and rocks look pasted together;
                 // close and light as in Unity (wider and stronger, it smudged the foot of every wall and the folds of clothes)
-                SsaoEnabled = true,
+                SsaoEnabled = ssaoSupported,
                 SsaoRadius = 0.6f,
                 SsaoIntensity = 1.4f,
                 SsaoPower = 1.5f,

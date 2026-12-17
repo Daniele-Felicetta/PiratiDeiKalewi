@@ -167,11 +167,14 @@ void fragment() {
         {
             prompt = null;
             foreach (SkyIsle isle in _isles)
-                if (isle.TryAimRope(eye, look, DesertIsland.GrabReach, out _, out _))
+            {
+                float reach = isle is SkyShip ? DesertIsland.GrabReach + 1.8f : DesertIsland.GrabReach;
+                if (isle.TryAimRope(eye, look, reach, out _, out _))
                 {
                     prompt = isle.IsOnDeck(eye) ? "AGGANCIATI ALLA CORDA E SCENDI" : $"AGGANCIATI ALLA CORDA E SALI: {isle.Plan.name.ToUpperInvariant()}";
                     return isle;
                 }
+            }
             foreach (SkyLine line in _skyLines)
                 if (line.TryAimRope(eye, look, LineReach, out _, out _))
                 {
@@ -185,7 +188,7 @@ void fragment() {
         /// <summary>Takes hold of a rope or a line, if the player is looking at it.</summary>
         public static bool Climb(IRopeHost rope, PlayerRig player)
         {
-            float reach = (rope is SkyLine ? LineReach : DesertIsland.GrabReach) + 1.5f;
+            float reach = (rope is SkyLine ? LineReach : rope is SkyShip ? DesertIsland.GrabReach + 1.8f : DesertIsland.GrabReach) + 1.5f;
             Camera3D eye = player.Camera;
             if (eye != null && rope.TryAimRope(eye.GlobalPosition, -eye.GlobalTransform.Basis.Z, reach, out float depth, out _))
                 return player.BeginRopeClimb(rope, depth);

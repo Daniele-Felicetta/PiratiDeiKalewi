@@ -46,7 +46,7 @@ namespace PryingEyes.Deserto
 
         /// <summary>How the rock is worked: the keel under the hold reaches this far beyond it at full depth and fades out over
         /// the next metres; the sole over the hull likewise; the knee is how softly either one bends into the rock (m).</summary>
-        public const float KeelFull = 1.5f, KeelFade = 3f, SoleFull = 6f, SoleFade = 5f, Knee = 1.5f;
+        public const float KeelFull = 1.5f, KeelFade = 3f, SoleFull = 8.5f, SoleFade = 5f, Knee = 1.5f;
         /// <summary>The highest the underside may be under the hold (y).</summary>
         public static float KeelLine => HoldFloor - Slab - Keel;
 

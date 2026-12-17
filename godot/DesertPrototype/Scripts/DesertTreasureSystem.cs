@@ -23,14 +23,20 @@ namespace DesertPrototype
 
         private Node3D _mound;
         private bool _dug;
+        private float _respawnIn = -1f;
+        private int _seed, _serial;
+        private const float RespawnDelay = 95f;
 
         public void SpawnNear(Vector3 origin, int seed)
         {
             Clear();
+            _seed = seed;
             if (!Edition.Pirate) return;
-            if (!PirateEvents.TryPlaceTreasure(origin.X, origin.Z, seed, out PirateEvents.TreasureSite site)) return;
+            if (!PirateEvents.TryPlaceTreasure(origin.X, origin.Z, unchecked(seed + _serial * 7919), out PirateEvents.TreasureSite site)) return;
+            _serial++;
             HasActiveSite = true;
             _dug = false;
+            _respawnIn = -1f;
             ActivePos = new Vector3(site.X, site.Y, site.Z);
 
             _mound = new Node3D { Name = "BuriedTreasure" };
@@ -52,6 +58,17 @@ namespace DesertPrototype
             _mound.GlobalPosition = ActivePos;
         }
 
+        public void Tick(float dt, Vector3 origin)
+        {
+            if (!Edition.Pirate || HasActiveSite || _respawnIn < 0f) return;
+            _respawnIn -= dt;
+            if (_respawnIn > 0f) return;
+            _respawnIn = -1f;
+            SpawnNear(origin, _seed);
+            if (HasActiveSite)
+                OnNotice?.Invoke("Nuova mappa del tesoro: una X è apparsa sulla carta!");
+        }
+
         public bool IsNear(Vector3 pos) => HasActiveSite && !_dug && pos.DistanceTo(ActivePos) <= 3.6f;
 
         public void Dig()
@@ -62,7 +79,7 @@ namespace DesertPrototype
             // ambush of Drowned skeletons emerging from the sand
             if (Enemies != null && IsInstanceValid(Enemies))
             {
-                int count = PirateEvents.TreasureAmbushMin;
+                int count = PirateEvents.TreasureAmbushMin + (_serial % Math.Max(1, PirateEvents.TreasureAmbushMax - PirateEvents.TreasureAmbushMin + 1));
                 for (int i = 0; i < count; i++)
                 {
                     float a = i * (Mathf.Tau / count);
@@ -75,12 +92,14 @@ namespace DesertPrototype
             OnNotice?.Invoke($"Tesoro dissotterrato! +{PirateEvents.TreasureDoubloons} dobloni — attento ai Naufraghi!");
             if (_mound != null && IsInstanceValid(_mound)) { _mound.QueueFree(); _mound = null; }
             HasActiveSite = false;
+            _respawnIn = RespawnDelay;
         }
 
         public void Clear()
         {
             HasActiveSite = false;
             _dug = false;
+            _respawnIn = -1f;
             if (_mound != null && IsInstanceValid(_mound)) { _mound.QueueFree(); _mound = null; }
         }
     }

@@ -29,7 +29,7 @@ namespace PryingEyes.Deserto
         /// fall, so that it is seen coming.</summary>
         public const float BallSpeed = 52f, BallFall = 7.5f;
         /// <summary>The lit fuse before the shot, and the time to load again (s).</summary>
-        public const float GunFuse = 1.4f, GunReload = 6f;
+        public const float GunFuse = 1.8f, GunReload = 7.5f;
         /// <summary>What a ball does: to whom it strikes, and to whoever is within <see cref="BurstRadius"/> where it bursts,
         /// less with the distance.</summary>
         public const float BallDamage = 24f, BurstDamage = 16f, BurstRadius = 4.2f;

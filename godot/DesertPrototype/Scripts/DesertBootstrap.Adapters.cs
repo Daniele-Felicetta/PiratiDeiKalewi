@@ -202,8 +202,12 @@ namespace DesertPrototype
                 {
                     _sky.Clear();
                     if (_b._skyIslands != null)
+                    {
                         foreach (var isle in _b._skyIslands.Isles)
                             _sky.Add((new Vector2(isle.Plan.x, isle.Plan.z), DesertSkyIslandSystem.IsTaken(isle.Plan)));
+                        foreach (Vector2 wreck in _b._skyIslands.ActiveWrecks)
+                            _sky.Add((wreck, false));
+                    }
                     return _sky;
                 }
             }

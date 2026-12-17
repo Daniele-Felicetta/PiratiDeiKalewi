@@ -74,8 +74,8 @@ namespace GodotKit
 
         public int ClearInDisk(Vector3 center, float radius)
         {
-            var mm = MeshInstance.Multimesh;
-            if (mm == null) return 0;
+            var mm = MeshInstance?.Multimesh;
+            if (mm == null && SolidBody == null) return 0;
 
             float r2 = radius * radius;
             int removed = 0;
@@ -94,8 +94,8 @@ namespace GodotKit
 
         public int ClearInStrip(Vector2 from, Vector2 to, float halfWidth)
         {
-            var mm = MeshInstance.Multimesh;
-            if (mm == null) return 0;
+            var mm = MeshInstance?.Multimesh;
+            if (mm == null && SolidBody == null) return 0;
 
             float hw2 = halfWidth * halfWidth;
             int removed = 0;
@@ -114,10 +114,13 @@ namespace GodotKit
         private void HideInstance(MultiMesh mm, int index)
         {
             _cleared[index] = true;
-            var hidden = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), _positions[index]);
-            mm.SetInstanceTransform(index, hidden);
-            if (FarInstance != null && GodotObject.IsInstanceValid(FarInstance))
-                FarInstance.Multimesh?.SetInstanceTransform(index, hidden);
+            if (mm != null)
+            {
+                var hidden = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), _positions[index]);
+                mm.SetInstanceTransform(index, hidden);
+                if (FarInstance != null && GodotObject.IsInstanceValid(FarInstance))
+                    FarInstance.Multimesh?.SetInstanceTransform(index, hidden);
+            }
             var col = _colliders[index];
             if (col != null && GodotObject.IsInstanceValid(col))
                 col.Disabled = true;
@@ -242,6 +245,53 @@ namespace GodotKit
             return handle;
         }
 
+        public static ScatterBatchHandle CreateColliderBatch(
+            string name,
+            IReadOnlyList<ScatterInstance> instances,
+            Node3D colliderParent,
+            float solidRadius,
+            float solidHeight = 2.4f,
+            bool registerKeepClear = true)
+        {
+            if (colliderParent == null || solidRadius <= 0.05f || instances.Count == 0)
+                return null;
+
+            var positions = new Vector3[instances.Count];
+            var colliders = new CollisionShape3D[instances.Count];
+            var solidBody = new StaticBody3D { Name = $"{name}_Colliders" };
+            var sharedShape = new CylinderShape3D
+            {
+                Radius = solidRadius,
+                Height = MathF.Max(0.4f, solidHeight)
+            };
+            colliderParent.AddChild(solidBody);
+
+            for (int i = 0; i < instances.Count; i++)
+            {
+                Vector3 pos = instances[i].Transform.Origin;
+                positions[i] = pos;
+                if (IsKeptClear(pos)) continue;
+                float sx = instances[i].Transform.Basis.Scale.X;
+                if (MathF.Abs(sx - 1f) <= 0.05f) sx = 1f;
+                var cs = new CollisionShape3D
+                {
+                    Shape = sharedShape,
+                    Position = pos + new Vector3(0f, sharedShape.Height * 0.5f * sx, 0f),
+                    Scale = new Vector3(sx, sx, sx)
+                };
+                solidBody.AddChild(cs);
+                colliders[i] = cs;
+            }
+
+            var handle = new ScatterBatchHandle(null, null, solidBody, positions, colliders);
+            if (registerKeepClear)
+            {
+                PruneDeadBatches();
+                ActiveBatches.Add(handle);
+            }
+            return handle;
+        }
+
         public static void KeepSandClear(Vector3 worldPos, float radius)
         {
             if (radius <= 0.05f) return;
@@ -315,7 +365,11 @@ namespace GodotKit
         {
             for (int i = ActiveBatches.Count - 1; i >= 0; i--)
             {
-                if (!GodotObject.IsInstanceValid(ActiveBatches[i].MeshInstance))
+                var b = ActiveBatches[i];
+                bool alive = b.MeshInstance != null
+                    ? GodotObject.IsInstanceValid(b.MeshInstance)
+                    : b.SolidBody != null && GodotObject.IsInstanceValid(b.SolidBody);
+                if (!alive)
                     ActiveBatches.RemoveAt(i);
             }
         }
